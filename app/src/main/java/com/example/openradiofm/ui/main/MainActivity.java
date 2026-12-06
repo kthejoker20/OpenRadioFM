@@ -242,6 +242,11 @@ public class MainActivity extends AppCompatActivity implements RadioUiHost {
 
     private static final long MT8163_MS_AFTER_SESSION_HANDOFF_BEFORE_HCN_BIND = 550L;
 
+    /** #6: set when we drop the MediaSession to STOPPED for a handoff before (re)binding HCN; the
+     * controller's onServiceConnected then restores PLAYING. Without it the session stayed STOPPED
+     * after any reconnect in this (external-service) path. */
+    private boolean mFmHandoffPending = false;
+
     /**
      * OEM: bajar MediaSession a STOPPED y esperar un tick antes de bind a {@code com.hcn.autoradio},
      * o el mux puede hacer {@code forceStopPackage} sobre OpenRadioFM.
@@ -259,6 +264,7 @@ public class MainActivity extends AppCompatActivity implements RadioUiHost {
             } else {
                 startService(h);
             }
+            mFmHandoffPending = true; // #6: restore PLAYING once the controller reconnects
         } catch (Exception e) {
             android.util.Log.w(TAG, "requestHcnBindWithMediaSessionHandoff", e);
         }
@@ -1252,6 +1258,22 @@ public class MainActivity extends AppCompatActivity implements RadioUiHost {
         @Override
         public void onServiceConnected(IRadioServiceAPI service) {
             mRadioService = service;
+            // #6: reconnected after a STOPPED handoff -> restore the session to PLAYING. Only the
+            // streaming path used to do this, so plain reconnects left the session stuck STOPPED.
+            if (mFmHandoffPending) {
+                mFmHandoffPending = false;
+                try {
+                    Intent c = new Intent(MainActivity.this, RadioMediaService.class);
+                    c.setAction(RadioMediaService.ACTION_MT8163_FM_HANDOFF_COMPLETE);
+                    if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.O) {
+                        startForegroundService(c);
+                    } else {
+                        startService(c);
+                    }
+                } catch (Exception e) {
+                    android.util.Log.w(TAG, "ACTION_MT8163_FM_HANDOFF_COMPLETE tras reconexión falló", e);
+                }
+            }
             Log.d(TAG, "onServiceConnected: Servicio AIDL legado (HCN) recibido. Inicializando motor...");
 
             // Solo manejamos MT8163/HCN aqu├¡, ya que QS6 se inicializa de forma as├¡ncrona e

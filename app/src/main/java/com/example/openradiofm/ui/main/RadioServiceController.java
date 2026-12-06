@@ -170,6 +170,10 @@ public class RadioServiceController {
     private final ServiceListener mListener;
     private IRadioServiceAPI mRadioService;
     private boolean mBound = false;
+    /** #2: true from a successful bindService() until unbindService(). onServiceDisconnected clears
+     * mBound but leaves the ServiceConnection registered, so release() must unbind on this flag or
+     * the binding leaks and BIND_AUTO_CREATE brings FM audio back with no UI. */
+    private boolean mBindRegistered = false;
 
     // --- Lógica TS (Topway/MTK8259) ---
     private ITsCommon mTsCommon;
@@ -578,6 +582,7 @@ public class RadioServiceController {
             if (mContext.bindService(intent, mConnection, Context.BIND_AUTO_CREATE)) {
                 Log.d(TAG, "Vinculando a proveedor: " + provider[0]);
                 mBound = true;
+                mBindRegistered = true;
                 return true;
             }
         } catch (Exception ignored) {}
@@ -593,6 +598,7 @@ public class RadioServiceController {
             if (mContext.bindService(i, mConnection, Context.BIND_AUTO_CREATE)) {
                 Log.d(TAG, "Vinculando a proveedor HCN (classic)");
                 mBound = true;
+                mBindRegistered = true;
                 synchronized (sMt8163StartLock) {
                     sMt8163BindInFlight = true;
                     sMt8163BindInFlightSinceElapsedMs = SystemClock.elapsedRealtime();
@@ -609,6 +615,7 @@ public class RadioServiceController {
             if (mContext.bindService(i2, mConnection, Context.BIND_AUTO_CREATE)) {
                 Log.d(TAG, "Vinculando a proveedor HCN (8581a action+component)");
                 mBound = true;
+                mBindRegistered = true;
                 synchronized (sMt8163StartLock) {
                     sMt8163BindInFlight = true;
                     sMt8163BindInFlightSinceElapsedMs = SystemClock.elapsedRealtime();
@@ -803,12 +810,16 @@ public class RadioServiceController {
 
     public void release() {
         try {
-            if (mBound) {
+            // #2: unbind on the registration flag, not mBound; onServiceDisconnected clears mBound
+            // but the ServiceConnection stays registered, so BIND_AUTO_CREATE would recreate the
+            // service after release() and FM audio would return with no UI.
+            if (mBindRegistered) {
                 mContext.unbindService(mConnection);
             }
         } catch (Exception ignored) {
         } finally {
             mBound = false;
+            mBindRegistered = false;
             mRadioService = null;
         }
         try {

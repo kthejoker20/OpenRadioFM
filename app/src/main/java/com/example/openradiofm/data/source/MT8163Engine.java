@@ -44,6 +44,14 @@ public class MT8163Engine implements RadioEngine {
     private HiddenRadioPlayer mHiddenPlayer;
     private RadioEngineCallback mCallback;
     private boolean mBound = false;
+    /** #2: true from a successful bindService() until we call unbindService(). mBound tracks the
+     * CONNECTED state (cleared on disconnect) and must not gate unbind, or the registration leaks
+     * and BIND_AUTO_CREATE recreates the service after release(). */
+    private boolean mBindRegistered = false;
+    /** #6: true once mReconnectRunnable has sent a STOPPED handoff and is waiting to rebind. On
+     * reconnect we send HANDOFF_COMPLETE to restore the media session to PLAYING; without it the
+     * session stayed STOPPED after any plain HCN reconnect (only the streaming path restored it). */
+    private volatile boolean mFmHandoffPending = false;
     private boolean mExternalService = false;
     /** true: no usar FMPlugService (com.hcn.autoradio); controlar vía RadioPlayer directo. */
     private boolean mPreferDirectRadioPlayer = false;
@@ -201,6 +209,7 @@ public class MT8163Engine implements RadioEngine {
             i.setPackage(HCN_PKG);
             i.addFlags(Intent.FLAG_INCLUDE_STOPPED_PACKAGES);
             if (mContext.bindService(i, mConnection, Context.BIND_AUTO_CREATE)) {
+                mBindRegistered = true;
                 return true;
             }
         } catch (Throwable ignored) {}
@@ -208,7 +217,10 @@ public class MT8163Engine implements RadioEngine {
             Intent i2 = new Intent(HCN_ACTION_8581A);
             i2.setComponent(new ComponentName(HCN_PKG, HCN_SERVICE_CLASS));
             i2.addFlags(Intent.FLAG_INCLUDE_STOPPED_PACKAGES);
-            return mContext.bindService(i2, mConnection, Context.BIND_AUTO_CREATE);
+            if (mContext.bindService(i2, mConnection, Context.BIND_AUTO_CREATE)) {
+                mBindRegistered = true;
+                return true;
+            }
         } catch (Throwable ignored) {}
         return false;
     }
@@ -239,6 +251,7 @@ public class MT8163Engine implements RadioEngine {
                 } else {
                     mContext.startService(h);
                 }
+                mFmHandoffPending = true; // #6: restore PLAYING once we reconnect
             } catch (Exception e) {
                 Log.w(TAG, "ACTION_MT8163_FM_HANDOFF antes de bind HCN falló", e);
             }
@@ -251,6 +264,22 @@ public class MT8163Engine implements RadioEngine {
             }
         }
     };
+
+    /** #6: tell RadioMediaService the FM handoff is done so it restores the session to PLAYING. */
+    private void sendFmHandoffComplete() {
+        if (mContext == null) return;
+        try {
+            Intent c = new Intent(mContext, RadioMediaService.class);
+            c.setAction(RadioMediaService.ACTION_MT8163_FM_HANDOFF_COMPLETE);
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                mContext.startForegroundService(c);
+            } else {
+                mContext.startService(c);
+            }
+        } catch (Exception e) {
+            Log.w(TAG, "ACTION_MT8163_FM_HANDOFF_COMPLETE tras reconexión falló", e);
+        }
+    }
 
     // V16.2: Polling mechanism for continuous frequency updates during seek/scan
     // V21.1: Polling fuera del hilo UI para evitar jank
@@ -321,6 +350,14 @@ public class MT8163Engine implements RadioEngine {
                 }
             } catch (RemoteException e) {
                 Log.e(TAG, "Error registrando callback AIDL o recuperando estado", e);
+            }
+
+            // #6: reconnected after a STOPPED handoff -> restore the media session to PLAYING.
+            // Skip while streaming (OnlineStreamManager owns the session then and sends its own
+            // HANDOFF_COMPLETE); just clear the flag so no stale restore fires later.
+            if (mFmHandoffPending) {
+                mFmHandoffPending = false;
+                if (!mIsOnlineStreamingActive) sendFmHandoffComplete();
             }
         }
 
@@ -520,10 +557,15 @@ public class MT8163Engine implements RadioEngine {
             mHiddenPlayer.release();
             mHiddenPlayer = null;
         }
-        if (mBound && mContext != null && !mExternalService) {
+        // #2: unbind whenever we ever registered a binding, not only when currently connected.
+        // onServiceDisconnected/handleDeadService clear mBound but leave the ServiceConnection
+        // registered; with BIND_AUTO_CREATE the service got recreated after release() and FM audio
+        // came back with no UI. Tear the registration down here regardless of connected state.
+        if (mBindRegistered && mContext != null && !mExternalService) {
             try { mContext.unbindService(mConnection); } catch (Exception ignored) {}
-            mBound = false;
+            mBindRegistered = false;
         }
+        mBound = false;
         mService = null;
         mCallback = null;
     }
