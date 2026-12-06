@@ -107,6 +107,8 @@ public class ScanManager {
     private int mNextAutoPresetSlot = 0;
     /** Memorias escritas en disco durante esta sesión (puede abarcar FM1+FM2+FM3). */
     private int mTotalAutoScanPresetsSaved = 0;
+    /** Saves scheduled (hold window) but not yet written, for this session. Counted in the finish toast. */
+    private int mPendingAutoSaves = 0;
     /** true = AutoScan usa seekUp periódico (lento); no llamar engine.scan() ni stopScan() OEM. */
     private boolean mSlowSeekAutoScan = false;
     private boolean mSlowFinishPosted = false;
@@ -297,6 +299,9 @@ public class ScanManager {
                 applyQs6AutoScanOemPath(false);
                 mAutoOverwritePresets = false;
                 mIsScanning = false;
+                // User stop: new session id so saves still in their hold window are dropped.
+                mAutoScanSessionId++;
+                mPendingAutoSaves = 0;
                 mSuppressOemScanTrueUntilFalse = false;
                 applyScanButtonVisual(false, btn);
                 mActivity.showToast(mActivity.getString(R.string.toast_autoscan_stopped));
@@ -304,6 +309,8 @@ public class ScanManager {
             } else {
                 mActivity.mEngine.stopScan();
                 mIsScanning = false;
+                mAutoScanSessionId++;
+                mPendingAutoSaves = 0;
                 mSuppressOemScanTrueUntilFalse = false;
                 mMainHandler.removeCallbacks(mClearScanSuppressRunnable);
                 applyScanButtonVisual(false, btn);
@@ -369,6 +376,7 @@ public class ScanManager {
         mMainHandler.removeCallbacks(mClearScanSuppressRunnable);
         mNextAutoPresetSlot = 0;
         mTotalAutoScanPresetsSaved = 0;
+        mPendingAutoSaves = 0;
         mLastScanFreq = 0;
         mLastSlowSeekTickFreq = -1;
         mAutoSavedByKey.clear();
@@ -454,7 +462,9 @@ public class ScanManager {
         mLastScanFreq = 0;
         ImageButton target = btn != null ? btn : mActivity.findViewById(R.id.btnAutoScan);
         applyScanButtonVisual(false, target);
-        int saved = mTotalAutoScanPresetsSaved > 0 ? mTotalAutoScanPresetsSaved : mNextAutoPresetSlot;
+        // Saves still in their hold window land after this point; count them too.
+        int saved = mTotalAutoScanPresetsSaved + mPendingAutoSaves;
+        if (saved <= 0) saved = mNextAutoPresetSlot;
         mActivity.showToast(mActivity.getString(R.string.toast_autoscan_finished, saved));
         try { com.example.openradiofm.utils.RadioActivityFileLogger.logBasic(mActivity, "SCAN", "finishSlowAutoScan saved=" + saved); } catch (Exception ignored) {}
         tuneToFirstAvailablePresetAfterAutoscan();
@@ -666,11 +676,24 @@ public class ScanManager {
             return false;
         }
 
-        // #7: do NOT read getCurrentBand() right after bandCycle(). On the AIDL-only path the
-        // HCN service pushes no band-change event and mLastUiBand is not updated synchronously,
-        // so getCurrentBand() returned the OLD band and we then cleared the band we had just
-        // filled. bandCycle() advances deterministically by +1, so use the intended target band.
+        // #7: on the AIDL-only path getCurrentBand() is still the OLD band right after bandCycle()
+        // (no synchronous band event), and trusting it cleared the band we had just filled. So:
+        // engine still reports the old band -> assume the intended +1. Engine reports a different
+        // band (hidden-player path updates it synchronously, and may skip FM2 -> FM3 if FM2 fails)
+        // -> use it, but only if it moved forward within FM1-FM3; a wrap to FM1 or AM would clear
+        // a band filled earlier in this scan, so stop instead.
         int resolved = nextBand;
+        try {
+            int engineBand = mActivity.mEngine.getCurrentBand();
+            if (engineBand != b) {
+                if (engineBand > b && engineBand <= 2) {
+                    resolved = engineBand;
+                } else {
+                    return false;
+                }
+            }
+        } catch (Exception ignored) {
+        }
         if (resolved < 0 || resolved > 2) {
             return false;
         }
@@ -909,8 +932,12 @@ public class ScanManager {
                 // (tryContinueAutoScanOnNextFmBand) during the hold; reading mCurrentBand at
                 // run time wrote the last station of a band into the next band.
                 final int saveBand = mActivity.mCurrentBand;
+                // Keep the station object: its name is updated in place when RDS confirms the PS,
+                // and it survives mCapturedList.clear() when the band advances during the hold.
+                final StationAdapter.ScannedStation saveStation = st;
                 final long holdMs = mSlowSeekAutoScan ? AUTOSAVE_HOLD_AUTOSCAN_MS : AUTOSAVE_HOLD_MS;
-                mMainHandler.postDelayed(() -> autoSaveToPreset(slot, freqKhz, saveBand, saveSession), holdMs);
+                mPendingAutoSaves++;
+                mMainHandler.postDelayed(() -> autoSaveToPreset(slot, freqKhz, saveBand, saveStation, saveSession), holdMs);
             }
         }
 
@@ -932,26 +959,24 @@ public class ScanManager {
         }
     }
 
-    private void autoSaveToPreset(int slot, int freqKhz, int band, int sessionId) {
+    private void autoSaveToPreset(int slot, int freqKhz, int band, StationAdapter.ScannedStation station, int sessionId) {
         // #9: do NOT bail on !mIsScanning. The last station that fills a band schedules its save
         // and then scanning stops (band full -> finish); the old !mIsScanning guard dropped that
         // station. The session check below still rejects saves left over from an earlier scan.
         if (sessionId != mAutoScanSessionId) return;
+        if (mPendingAutoSaves > 0) mPendingAutoSaves--;
         if (slot < 0 || slot >= MAX_RESULTS) return;
         if (mActivity == null || mActivity.mPresetManager == null) return;
 
         // Intentar usar el mejor nombre que tengamos (PS confirmado > placeholder)
         String bestName = "";
         try {
-            for (StationAdapter.ScannedStation s : mCapturedList) {
-                if (Math.abs(s.frequency - freqKhz) <= TOLERANCE_KHZ) {
-                    if (s.name != null) {
-                        String n = s.name.trim();
-                        if (!n.isEmpty() && !n.equals(rdsWaitingLabel()) && !n.equals(rdsSearchingLabel())) {
-                            bestName = n;
-                        }
-                    }
-                    break;
+            // Read the name from the station captured at schedule time (not a lookup in
+            // mCapturedList, which is cleared when a full band advances to the next one).
+            if (station != null && station.name != null) {
+                String n = station.name.trim();
+                if (!n.isEmpty() && !n.equals(rdsWaitingLabel()) && !n.equals(rdsSearchingLabel())) {
+                    bestName = n;
                 }
             }
         } catch (Exception ignored) {}
@@ -967,9 +992,8 @@ public class ScanManager {
         try {
             // #8: use the band captured when this save was scheduled, not mCurrentBand now.
             mActivity.mPresetManager.savePreset(band, slot, freqKhz, bestName != null ? bestName : "");
-            if (mAutoOverwritePresets) {
-                mTotalAutoScanPresetsSaved++;
-            }
+            // Count late saves too (they can land after finish has cleared mAutoOverwritePresets).
+            mTotalAutoScanPresetsSaved++;
             mActivity.runOnUiThread(() -> {
                 try { mActivity.refreshPresetButtons(); } catch (Exception ignored) {}
             });

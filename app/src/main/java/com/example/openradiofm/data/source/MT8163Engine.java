@@ -47,7 +47,13 @@ public class MT8163Engine implements RadioEngine {
     /** #2: true from a successful bindService() until we call unbindService(). mBound tracks the
      * CONNECTED state (cleared on disconnect) and must not gate unbind, or the registration leaks
      * and BIND_AUTO_CREATE recreates the service after release(). */
-    private boolean mBindRegistered = false;
+    private volatile boolean mBindRegistered = false;
+    /** #2: set by release(persist=false), cleared by init(). The reconnect runnables run on the
+     * polling thread and can already be running when release() runs on the main thread
+     * (removeCallbacks/quitSafely don't stop a running one), so bind and unbind are serialized on
+     * mBindLock and a bind after release() is refused. */
+    private volatile boolean mReleased = false;
+    private final Object mBindLock = new Object();
     /** #6: true once mReconnectRunnable has sent a STOPPED handoff and is waiting to rebind. On
      * reconnect we send HANDOFF_COMPLETE to restore the media session to PLAYING; without it the
      * session stayed STOPPED after any plain HCN reconnect (only the streaming path restored it). */
@@ -180,6 +186,7 @@ public class MT8163Engine implements RadioEngine {
     private final Runnable mReconnectDoBindRunnable = new Runnable() {
         @Override
         public void run() {
+            if (mReleased) return;
             if (mContext == null || mExternalService) return;
             if (mPreferDirectRadioPlayer) return;
             if (mBound && mService != null) return;
@@ -203,6 +210,13 @@ public class MT8163Engine implements RadioEngine {
      * - variante “8581a” con ComponentName explícito (según APK nativa)
      */
     private boolean bindHcnServiceBestEffort() {
+        synchronized (mBindLock) {
+            if (mReleased) return false;
+            return bindHcnServiceLocked();
+        }
+    }
+
+    private boolean bindHcnServiceLocked() {
         if (mContext == null) return false;
         try {
             Intent i = new Intent(HCN_ACTION_CLASSIC);
@@ -228,6 +242,7 @@ public class MT8163Engine implements RadioEngine {
     private final Runnable mReconnectRunnable = new Runnable() {
         @Override
         public void run() {
+            if (mReleased) return;
             if (mContext == null || mExternalService) return;
             if (mPreferDirectRadioPlayer) {
                 Log.i(TAG, "Reconexión HCN omitida (pref_mt8163_mcu_direct=true)");
@@ -271,6 +286,9 @@ public class MT8163Engine implements RadioEngine {
         try {
             Intent c = new Intent(mContext, RadioMediaService.class);
             c.setAction(RadioMediaService.ACTION_MT8163_FM_HANDOFF_COMPLETE);
+            // Plain reconnect: let the service restore PAUSED instead of PLAYING if FM is muted.
+            c.putExtra(RadioMediaService.EXTRA_HANDOFF_RECONNECT, true);
+            c.putExtra(RadioMediaService.EXTRA_HANDOFF_FM_MUTED, mRadioMuteDesired);
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
                 mContext.startForegroundService(c);
             } else {
@@ -357,7 +375,13 @@ public class MT8163Engine implements RadioEngine {
             // HANDOFF_COMPLETE); just clear the flag so no stale restore fires later.
             if (mFmHandoffPending) {
                 mFmHandoffPending = false;
-                if (!mIsOnlineStreamingActive) sendFmHandoffComplete();
+                // Also skip while OnlineStreamManager's stream -> FM handoff is still running: it
+                // clears mIsOnlineStreamingActive before releasing ExoPlayer and sends its own
+                // HANDOFF_COMPLETE once FM audio is routed.
+                if (!mIsOnlineStreamingActive
+                        && !com.example.openradiofm.ui.main.OnlineStreamManager.isMt8163FmHandoffInProgress()) {
+                    sendFmHandoffComplete();
+                }
             }
         }
 
@@ -414,6 +438,7 @@ public class MT8163Engine implements RadioEngine {
             return true;
         }
         mContext = context;
+        mReleased = false;
 
         // Banda UI coherente con MainActivity (presets P*_B<band>). IRadioServiceAPI.getCurrentBand()
         // en muchos firmwares HCN devuelve siempre 0; sin caché, StatusRefreshCoordinator pisaba mCurrentBand.
@@ -532,6 +557,8 @@ public class MT8163Engine implements RadioEngine {
         }
 
         Log.d(TAG, "release(persist=false): Soltando recursos MT8163 y silenciando");
+        mReleased = true;
+        mFmHandoffPending = false;
         com.example.openradiofm.ui.main.RadioServiceController.clearSharedLocalEngineIfSame(this);
         mInitCompleted = false;
         switchToAndroidAudio(); // Asegurar liberación de audio al salir
@@ -561,9 +588,11 @@ public class MT8163Engine implements RadioEngine {
         // onServiceDisconnected/handleDeadService clear mBound but leave the ServiceConnection
         // registered; with BIND_AUTO_CREATE the service got recreated after release() and FM audio
         // came back with no UI. Tear the registration down here regardless of connected state.
-        if (mBindRegistered && mContext != null && !mExternalService) {
-            try { mContext.unbindService(mConnection); } catch (Exception ignored) {}
-            mBindRegistered = false;
+        synchronized (mBindLock) {
+            if (mBindRegistered && mContext != null && !mExternalService) {
+                try { mContext.unbindService(mConnection); } catch (Exception ignored) {}
+                mBindRegistered = false;
+            }
         }
         mBound = false;
         mService = null;

@@ -238,6 +238,8 @@ public class MainActivity extends AppCompatActivity implements RadioUiHost {
 
     void removeHcnBindAfterHandoffCallbacks() {
         mMainHandler.removeCallbacks(mHcnBindAfterHandoffRunnable);
+        // The bind this marker waited for is cancelled; don't let it fire on a later connect.
+        mFmHandoffPending = false;
     }
 
     private static final long MT8163_MS_AFTER_SESSION_HANDOFF_BEFORE_HCN_BIND = 550L;
@@ -255,6 +257,7 @@ public class MainActivity extends AppCompatActivity implements RadioUiHost {
     public void requestHcnBindWithMediaSessionHandoff(String reasonForLog) {
         if (mMode != FmMode.FM_MT8163 || mServiceController == null) return;
         if (mRadioService != null) return;
+        removeHcnBindAfterHandoffCallbacks();
         try {
             android.util.Log.i(TAG, "MT8163: handoff MediaSession antes de bind HCN (" + reasonForLog + ")");
             Intent h = new Intent(this, RadioMediaService.class);
@@ -268,7 +271,6 @@ public class MainActivity extends AppCompatActivity implements RadioUiHost {
         } catch (Exception e) {
             android.util.Log.w(TAG, "requestHcnBindWithMediaSessionHandoff", e);
         }
-        removeHcnBindAfterHandoffCallbacks();
         mMainHandler.postDelayed(mHcnBindAfterHandoffRunnable, MT8163_MS_AFTER_SESSION_HANDOFF_BEFORE_HCN_BIND);
     }
 
@@ -1260,11 +1262,21 @@ public class MainActivity extends AppCompatActivity implements RadioUiHost {
             mRadioService = service;
             // #6: reconnected after a STOPPED handoff -> restore the session to PLAYING. Only the
             // streaming path used to do this, so plain reconnects left the session stuck STOPPED.
-            if (mFmHandoffPending) {
+            // Skip while a web stream is active or its stream -> FM handoff is still running:
+            // OnlineStreamManager owns the session then and sends its own HANDOFF_COMPLETE.
+            boolean streamOwnsSession = OnlineStreamManager.isMt8163FmHandoffInProgress()
+                    || (mOnlineStreamManager != null
+                        && (mOnlineStreamManager.isPlaying() || mOnlineStreamManager.isLoading()));
+            if (mFmHandoffPending && streamOwnsSession) {
+                mFmHandoffPending = false;
+            } else if (mFmHandoffPending) {
                 mFmHandoffPending = false;
                 try {
                     Intent c = new Intent(MainActivity.this, RadioMediaService.class);
                     c.setAction(RadioMediaService.ACTION_MT8163_FM_HANDOFF_COMPLETE);
+                    c.putExtra(RadioMediaService.EXTRA_HANDOFF_RECONNECT, true);
+                    c.putExtra(RadioMediaService.EXTRA_HANDOFF_FM_MUTED,
+                            mPlaybackManager != null && mPlaybackManager.isMuted());
                     if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.O) {
                         startForegroundService(c);
                     } else {

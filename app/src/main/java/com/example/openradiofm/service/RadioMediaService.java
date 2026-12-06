@@ -104,6 +104,10 @@ public class RadioMediaService extends MediaBrowserServiceCompat {
      * Tras {@link #ACTION_MT8163_FM_HANDOFF}, liberar ExoPlayer y conmutar FM HAL; cuando el audio FM
      * está estable, volver a marcar la sesión como PLAYING (sin crear AudioTrack: solo metadata).
      */
+    /** HANDOFF_COMPLETE extras: true when sent after a plain HCN reconnect (not stream -> FM). */
+    public static final String EXTRA_HANDOFF_RECONNECT = "com.example.openradiofm.extra.HANDOFF_RECONNECT";
+    /** With EXTRA_HANDOFF_RECONNECT: FM was muted/paused before the reconnect. */
+    public static final String EXTRA_HANDOFF_FM_MUTED = "com.example.openradiofm.extra.HANDOFF_FM_MUTED";
     public static final String ACTION_MT8163_FM_HANDOFF_COMPLETE =
             "com.example.openradiofm.action.MT8163_FM_HANDOFF_COMPLETE";
     private static final String MEDIA_ROOT_ID = "radio_root";
@@ -637,7 +641,9 @@ public class RadioMediaService extends MediaBrowserServiceCompat {
         }
 
         if (intent != null && ACTION_MT8163_FM_HANDOFF_COMPLETE.equals(intent.getAction())) {
-            handleMt8163FmHandoffComplete();
+            boolean reconnect = intent.getBooleanExtra(EXTRA_HANDOFF_RECONNECT, false);
+            boolean fmMuted = intent.getBooleanExtra(EXTRA_HANDOFF_FM_MUTED, false);
+            handleMt8163FmHandoffComplete(reconnect && (mUserPaused || fmMuted));
         }
 
         if (intent != null && ACTION_WIDGET_PREV_PRESET.equals(intent.getAction())) {
@@ -756,8 +762,17 @@ public class RadioMediaService extends MediaBrowserServiceCompat {
         mMediaSession.setPlaybackState(mStateBuilder.build());
     }
 
-    private void handleMt8163FmHandoffComplete() {
+    private void handleMt8163FmHandoffComplete(boolean restorePaused) {
         try {
+            if (restorePaused) {
+                // Plain HCN reconnect while the user had paused/muted FM: restore PAUSED, not
+                // PLAYING, or the notification/widget/steering play-pause would be inverted.
+                Log.d(TAG, "MT8163 FM handoff complete: restaurando sesión PAUSED (FM en pausa)");
+                mIsPlaying = false;
+                setPlaybackState(false);
+                ensureNotificationVisible();
+                return;
+            }
             Log.d(TAG, "MT8163 FM handoff complete: restaurando sesión PLAYING (solo FM, sin AudioTrack de stream)");
             mIsPlaying = true;
             setPlaybackState(true);

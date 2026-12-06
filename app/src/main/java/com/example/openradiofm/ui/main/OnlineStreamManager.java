@@ -302,6 +302,7 @@ public class OnlineStreamManager {
                 && "MT8163".equals(mPlaybackManager.getEngine().getEngineName());
         try {
             if (mt8163) {
+                if (notifyMt8163DeferredHcn) sMt8163FmHandoffInProgress = true;
                 Intent handoff = new Intent(mContext, RadioMediaService.class);
                 handoff.setAction(RadioMediaService.ACTION_MT8163_FM_HANDOFF);
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
@@ -374,6 +375,7 @@ public class OnlineStreamManager {
                 } catch (Exception e) {
                     Log.w(TAG, "MT8163 FM handoff complete (MediaSession)", e);
                 }
+                sMt8163FmHandoffInProgress = false;
             }, delayMs);
         }
 
@@ -410,6 +412,14 @@ public class OnlineStreamManager {
 
     public boolean isPlaying() {
         return mIsPlaying;
+    }
+
+    /** True from the stream -> FM STOPPED handoff until HANDOFF_COMPLETE is sent (ExoPlayer release
+     * and FM routing still pending). HCN reconnect paths must not restore the session meanwhile. */
+    private static volatile boolean sMt8163FmHandoffInProgress = false;
+
+    public static boolean isMt8163FmHandoffInProgress() {
+        return sMt8163FmHandoffInProgress;
     }
 
     public boolean isLoading() {
