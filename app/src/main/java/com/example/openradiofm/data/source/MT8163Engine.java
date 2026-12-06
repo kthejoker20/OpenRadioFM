@@ -683,9 +683,12 @@ public class MT8163Engine implements RadioEngine {
         startShortFreqPolling(
                 () -> mService != null,
                 () -> {
-                    if (mService == null) return 0;
+                    // Snapshot: mService can be nulled by onServiceDisconnected (main) or
+                    // handleDeadService (poll) between the null-check and the call (bug #1).
+                    IRadioServiceAPI svc = mService;
+                    if (svc == null) return 0;
                     try {
-                        return mService.getCurrentFreq();
+                        return svc.getCurrentFreq();
                     } catch (android.os.DeadObjectException e) {
                         handleDeadService("shortFreqPoll", e);
                         return 0;
@@ -712,9 +715,10 @@ public class MT8163Engine implements RadioEngine {
             Integer f = mHiddenPlayer.getCurrentFreqKhz();
             if (f != null && f > 0) return f;
         }
-        if (mService == null) return 0;
+        IRadioServiceAPI svc = mService;
+        if (svc == null) return 0;
         try {
-            return mService.getCurrentFreq();
+            return svc.getCurrentFreq();
         } catch (android.os.DeadObjectException e) {
             handleDeadService("getCurrentFreq", e);
             return 0;
@@ -843,9 +847,10 @@ public class MT8163Engine implements RadioEngine {
 
     @Override
     public void stopScan() {
-        if (mService == null) return;
-        try { 
-            mService.onPSEvent(); 
+        IRadioServiceAPI svc = mService;
+        if (svc == null) return;
+        try {
+            svc.onPSEvent();
         } catch (android.os.DeadObjectException e) {
             handleDeadService("stopScan", e);
         } catch (RemoteException e) { 
@@ -902,9 +907,10 @@ public class MT8163Engine implements RadioEngine {
                 }
             }
         }
-        if (mService == null) return;
+        IRadioServiceAPI svc = mService;
+        if (svc == null) return;
         try {
-            mService.onBandEvent();
+            svc.onBandEvent();
         } catch (android.os.DeadObjectException e) {
             handleDeadService("bandCycle", e);
         } catch (RemoteException e) {
@@ -925,9 +931,10 @@ public class MT8163Engine implements RadioEngine {
             Boolean s = mHiddenPlayer.isStereo();
             if (s != null) return s;
         }
-        if (mService == null) return false;
+        IRadioServiceAPI svc = mService;
+        if (svc == null) return false;
         try {
-            return mService.IsStereo();
+            return svc.IsStereo();
         } catch (android.os.DeadObjectException e) {
             handleDeadService("binder", e);
             return false;
@@ -1186,7 +1193,8 @@ public class MT8163Engine implements RadioEngine {
 
     @Override
     public boolean requestPlayAudio() {
-        if (mService == null) return false;
+        IRadioServiceAPI svc = mService;
+        if (svc == null) return false;
         if (mDeferAidlRequestPlayAudioAfterStream) {
             Log.d(TAG, "requestPlayAudio: omitido AIDL (post-streaming OEM; uso HAL)");
             try {
@@ -1195,7 +1203,7 @@ public class MT8163Engine implements RadioEngine {
             return true;
         }
         try {
-            return mService.requestPlayAudio();
+            return svc.requestPlayAudio();
         } catch (android.os.DeadObjectException e) {
             handleDeadService("requestPlayAudio", e);
             return false;
@@ -1206,7 +1214,8 @@ public class MT8163Engine implements RadioEngine {
 
     @Override
     public void enforceAudioRecovery() {
-        if (mService == null) {
+        IRadioServiceAPI svc = mService;
+        if (svc == null) {
             if (mPreferDirectRadioPlayer) {
                 try {
                     if (!mRadioMuteDesired) {
@@ -1239,7 +1248,7 @@ public class MT8163Engine implements RadioEngine {
         
         // En MT8163 basta con volver a pedir el canal de audio al servicio AIDL
         try {
-            mService.requestPlayAudio();
+            svc.requestPlayAudio();
         } catch (android.os.DeadObjectException e) {
             Log.w(TAG, "enforceAudioRecovery: DeadObject (sin doble reconnect inmediato)", e);
             mPendingAudioRecovery = true;
@@ -1312,9 +1321,10 @@ public class MT8163Engine implements RadioEngine {
 
     @Override
     public boolean isScanning() {
-        if (mService == null) return false;
+        IRadioServiceAPI svc = mService;
+        if (svc == null) return false;
         try {
-            return mService.IsScan();
+            return svc.IsScan();
         } catch (Exception e) {
             return false;
         }
@@ -1332,9 +1342,10 @@ public class MT8163Engine implements RadioEngine {
                 return;
             }
         }
-        if (mService == null) return;
+        IRadioServiceAPI svc = mService;
+        if (svc == null) return;
         try {
-            mService.onLocDxEvent();
+            svc.onLocDxEvent();
         } catch (android.os.DeadObjectException e) {
             handleDeadService("binder", e);
         } catch (RemoteException e) {
@@ -1349,9 +1360,10 @@ public class MT8163Engine implements RadioEngine {
             if (v != null) return v;
             return false;
         }
-        if (mService == null) return false;
+        IRadioServiceAPI svc = mService;
+        if (svc == null) return false;
         try {
-            return mService.IsDxLocal();
+            return svc.IsDxLocal();
         } catch (android.os.DeadObjectException e) {
             handleDeadService("binder", e);
             return false;
