@@ -666,7 +666,11 @@ public class ScanManager {
             return false;
         }
 
-        int resolved = mActivity.mEngine.getCurrentBand();
+        // #7: do NOT read getCurrentBand() right after bandCycle(). On the AIDL-only path the
+        // HCN service pushes no band-change event and mLastUiBand is not updated synchronously,
+        // so getCurrentBand() returned the OLD band and we then cleared the band we had just
+        // filled. bandCycle() advances deterministically by +1, so use the intended target band.
+        int resolved = nextBand;
         if (resolved < 0 || resolved > 2) {
             return false;
         }
@@ -901,8 +905,12 @@ public class ScanManager {
                 final int slot = mNextAutoPresetSlot;
                 mNextAutoPresetSlot++;
                 final int saveSession = mAutoScanSessionId;
+                // #8: capture the band NOW. The save is delayed, and the band can advance
+                // (tryContinueAutoScanOnNextFmBand) during the hold; reading mCurrentBand at
+                // run time wrote the last station of a band into the next band.
+                final int saveBand = mActivity.mCurrentBand;
                 final long holdMs = mSlowSeekAutoScan ? AUTOSAVE_HOLD_AUTOSCAN_MS : AUTOSAVE_HOLD_MS;
-                mMainHandler.postDelayed(() -> autoSaveToPreset(slot, freqKhz, saveSession), holdMs);
+                mMainHandler.postDelayed(() -> autoSaveToPreset(slot, freqKhz, saveBand, saveSession), holdMs);
             }
         }
 
@@ -924,8 +932,10 @@ public class ScanManager {
         }
     }
 
-    private void autoSaveToPreset(int slot, int freqKhz, int sessionId) {
-        if (!mIsScanning) return;
+    private void autoSaveToPreset(int slot, int freqKhz, int band, int sessionId) {
+        // #9: do NOT bail on !mIsScanning. The last station that fills a band schedules its save
+        // and then scanning stops (band full -> finish); the old !mIsScanning guard dropped that
+        // station. The session check below still rejects saves left over from an earlier scan.
         if (sessionId != mAutoScanSessionId) return;
         if (slot < 0 || slot >= MAX_RESULTS) return;
         if (mActivity == null || mActivity.mPresetManager == null) return;
@@ -955,7 +965,7 @@ public class ScanManager {
         } catch (Exception ignored) {}
 
         try {
-            final int band = mActivity.mCurrentBand;
+            // #8: use the band captured when this save was scheduled, not mCurrentBand now.
             mActivity.mPresetManager.savePreset(band, slot, freqKhz, bestName != null ? bestName : "");
             if (mAutoOverwritePresets) {
                 mTotalAutoScanPresetsSaved++;

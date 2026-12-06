@@ -749,8 +749,9 @@ public class MT8163Engine implements RadioEngine {
         }
         IRadioServiceAPI svc = mService;
         if (svc == null) return;
-        int current = getCurrentFreq();
-        if (current > 0 && mCallback != null) mCallback.onFrequencyChanged(current - 100);
+        // #10: no optimistic prediction. Seek lands on the next station, not current±step;
+        // the old guess flashed the wrong direction and a fixed 100 kHz step (wrong on AM)
+        // into the UI, pref_last_freq and ScanManager. Polling reports the real frequency.
         try {
             svc.onSeekDownEvent();
         } catch (android.os.DeadObjectException e) {
@@ -772,8 +773,7 @@ public class MT8163Engine implements RadioEngine {
         }
         IRadioServiceAPI svc = mService;
         if (svc == null) return;
-        int current = getCurrentFreq();
-        if (current > 0 && mCallback != null) mCallback.onFrequencyChanged(current + 100);
+        // #10: no optimistic prediction (see seekUp). Polling reports the real frequency.
         try {
             svc.onSeekUpEvent();
         } catch (android.os.DeadObjectException e) {
@@ -788,9 +788,8 @@ public class MT8163Engine implements RadioEngine {
     public void stepUp() {
         resetRdsUI();
         if (mPreferDirectRadioPlayer && mHiddenPlayer != null) {
-            // Alineado con seek: firmware intercambia sentido manual up/down respecto a la UI.
-            int current = getCurrentFreq();
-            if (current > 0 && mCallback != null) mCallback.onFrequencyChanged(current - 100);
+            // #10: no optimistic prediction. Direction is firmware-inverted and the old guess
+            // used a fixed 100 kHz step (wrong on AM). Polling reports the real frequency.
             if (mHiddenPlayer.stepDown()) {
                 startDirectFreqPolling();
                 return;
@@ -798,10 +797,6 @@ public class MT8163Engine implements RadioEngine {
         }
         IRadioServiceAPI svc = mService;
         if (svc == null) return;
-        int current = getCurrentFreq();
-        if (current > 0 && mCallback != null) {
-            mCallback.onFrequencyChanged(current - 100);
-        }
         try {
             svc.onManualDownEvent();
         } catch (android.os.DeadObjectException e) {
@@ -816,8 +811,7 @@ public class MT8163Engine implements RadioEngine {
     public void stepDown() {
         resetRdsUI();
         if (mPreferDirectRadioPlayer && mHiddenPlayer != null) {
-            int current = getCurrentFreq();
-            if (current > 0 && mCallback != null) mCallback.onFrequencyChanged(current + 100);
+            // #10: no optimistic prediction (see stepUp). Polling reports the real frequency.
             if (mHiddenPlayer.stepUp()) {
                 startDirectFreqPolling();
                 return;
@@ -825,10 +819,6 @@ public class MT8163Engine implements RadioEngine {
         }
         IRadioServiceAPI svc = mService;
         if (svc == null) return;
-        int current = getCurrentFreq();
-        if (current > 0 && mCallback != null) {
-            mCallback.onFrequencyChanged(current + 100);
-        }
         try {
             svc.onManualUpEvent();
         } catch (android.os.DeadObjectException e) {
