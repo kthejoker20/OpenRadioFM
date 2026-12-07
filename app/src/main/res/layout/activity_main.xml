@@ -252,6 +252,19 @@
         app:layout_constraintEnd_toStartOf="@id/guideline_col2"
         app:layout_constraintBottom_toTopOf="@+id/btnSeekDown">
 
+        <!-- Personal build: the station's logo on the left; StereoPanel sizes it and moves the number right. -->
+        <ImageView
+            android:id="@+id/ivMidLogo"
+            android:layout_width="0dp"
+            android:layout_height="0dp"
+            android:layout_gravity="top|start"
+            android:layout_marginTop="10dp"
+            android:layout_marginStart="12dp"
+            android:layout_marginEnd="12dp"
+            android:contentDescription="@null"
+            android:scaleType="fitCenter"
+            android:visibility="gone" />
+
         <!-- Signal: esquina inferior-izquierda (icono o barras según ajustes) -->
         <FrameLayout
             android:id="@+id/frameSignalMeter"
@@ -653,35 +666,35 @@
                 android:id="@+id/tvPanelName"
                 android:layout_width="match_parent"
                 android:layout_height="0dp"
-                android:layout_weight="1"
+                android:layout_weight="0.75"
                 android:gravity="center"
                 android:maxLines="2"
                 android:textColor="@color/white"
                 android:textStyle="bold"
                 app:autoSizeTextType="uniform"
                 app:autoSizeMinTextSize="16sp"
-                app:autoSizeMaxTextSize="64sp"
+                app:autoSizeMaxTextSize="40sp"
                 app:autoSizeStepGranularity="2sp" />
 
             <androidx.appcompat.widget.AppCompatTextView
                 android:id="@+id/tvPanelFreq"
                 android:layout_width="match_parent"
                 android:layout_height="0dp"
-                android:layout_weight="1"
+                android:layout_weight="0.55"
                 android:gravity="center"
-                android:maxLines="1"
+                android:maxLines="2"
                 android:textColor="@color/white"
-                android:textStyle="bold"
+                android:textStyle="normal"
                 app:autoSizeTextType="uniform"
                 app:autoSizeMinTextSize="16sp"
-                app:autoSizeMaxTextSize="72sp"
+                app:autoSizeMaxTextSize="28sp"
                 app:autoSizeStepGranularity="2sp" />
 
             <ImageView
                 android:id="@+id/ivPanelLogo"
                 android:layout_width="match_parent"
                 android:layout_height="0dp"
-                android:layout_weight="1.6"
+                android:layout_weight="2.1"
                 android:layout_marginTop="6dp"
                 android:adjustViewBounds="true"
                 android:contentDescription="@null"

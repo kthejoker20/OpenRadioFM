@@ -17,9 +17,9 @@ import com.example.openradiofm.ui.theme.ThemeManager;
 /**
  * Additions for the HCN / MT8163 stereo, Layout 2 only:
  * <ul>
- *   <li>The logo box on the right shows the station's number, big, with its built-in logo under it
- *       ({@link StationPack}), instead of the art, so it is always readable even when the RDS text
- *       scrolls song titles.</li>
+ *   <li>The middle box shows the station's built-in logo ({@link StationPack}) left of its number.</li>
+ *   <li>The box on the right shows, under the clock, the artist and song the station's text names
+ *       and the song's cover ({@link SongArt}); the station's text and logo when it isn't a song.</li>
  *   <li>The top of that box shows the time (12-hour, AM/PM) in the colour of the active skin, with
  *       the car's outside temperature next to it once the stereo has reported one ({@link OutsideTemp}).</li>
  *   <li>Headlights: the HCN firmware switches Settings.System {@code screen_brightness} between
@@ -123,32 +123,15 @@ public final class StereoPanel {
             logo.setScaleY(scale);
         }
         MainActivity.setVisibilityIfChanged(box, on ? View.VISIBLE : View.GONE);
+
+        int freq = mActivity.mLastFreq;
+        boolean am = mActivity.mCurrentBand >= 3;
+        int stationLogo = (!on || am) ? 0 : StationPack.logoRes(freq);
+        showMiddleLogo(stationLogo);
         if (!on) return;
 
         int color = textColor();
-        int freq = mActivity.mLastFreq;
-        boolean am = mActivity.mCurrentBand >= 3;
-
-        // The station once: its number, big, and its built-in logo under it (StationPack).
-        TextView tvName = mActivity.findViewById(R.id.tvPanelName);
-        if (tvName != null) MainActivity.setVisibilityIfChanged(tvName, View.GONE);
-        TextView tvFreq = mActivity.findViewById(R.id.tvPanelFreq);
-        if (tvFreq != null) {
-            String f = freq <= 0 ? ""
-                    : am ? String.valueOf(freq)
-                    : String.format(java.util.Locale.US, "%.1f", freq / 1000.0);
-            MainActivity.setTextIfChanged(tvFreq, f);
-            if (tvFreq.getCurrentTextColor() != color) tvFreq.setTextColor(color);
-        }
-        android.widget.ImageView logoView = mActivity.findViewById(R.id.ivPanelLogo);
-        if (logoView != null) {
-            int res = am ? 0 : StationPack.logoRes(freq);
-            if (logoView.getTag() == null || (int) logoView.getTag() != res) {
-                logoView.setTag(res);
-                if (res != 0) logoView.setImageResource(res); else logoView.setImageDrawable(null);
-            }
-            MainActivity.setVisibilityIfChanged(logoView, res != 0 ? View.VISIBLE : View.GONE);
-        }
+        showSong(freq, stationLogo, color);
 
         TextView clock = mActivity.findViewById(R.id.tvV2Clock);
         if (clock != null && clock.getCurrentTextColor() != color) clock.setTextColor(color);
@@ -161,6 +144,106 @@ public final class StereoPanel {
             MainActivity.setVisibilityIfChanged(temp, t != null ? View.VISIBLE : View.GONE);
             if (t != null) MainActivity.setTextIfChanged(temp, t);
             if (temp.getCurrentTextColor() != color) temp.setTextColor(color);
+        }
+    }
+
+    // ---------------------------------------------------------------- middle box and song
+
+    /** The station's logo on the left of the middle box, the number moved to the right; 0 puts it back. */
+    private void showMiddleLogo(int res) {
+        android.widget.ImageView mid = mActivity.findViewById(R.id.ivMidLogo);
+        View box = mActivity.findViewById(R.id.boxFrequency);
+        TextView number = mActivity.findViewById(R.id.tvFrequency);
+        if (mid == null || box == null || number == null) return;
+        if (!(Integer.valueOf(res).equals(mid.getTag()))) {
+            mid.setTag(res);
+            if (res != 0) mid.setImageResource(res); else mid.setImageDrawable(null);
+        }
+        int w = box.getWidth(), h = box.getHeight();
+        boolean show = res != 0 && w > 0 && h > 0;
+        MainActivity.setVisibilityIfChanged(mid, show ? View.VISIBLE : View.GONE);
+        float dp = mActivity.getResources().getDisplayMetrics().density;
+        // Left half: the logo, above the signal / RDS row. Right half: the number.
+        int logoW = show ? (int) (w * 0.48f) : 0;
+        int logoH = show ? h - (int) (52 * dp) : 0;
+        android.widget.FrameLayout.LayoutParams lp = (android.widget.FrameLayout.LayoutParams) mid.getLayoutParams();
+        if (show && (lp.width != logoW || lp.height != logoH || lp.gravity != (android.view.Gravity.TOP | android.view.Gravity.START))) {
+            lp.width = logoW;
+            lp.height = logoH;
+            lp.gravity = android.view.Gravity.TOP | android.view.Gravity.START;
+            mid.setLayoutParams(lp);
+        }
+        int left = show ? logoW + (int) (4 * dp) : (int) (8 * dp);
+        if (number.getPaddingLeft() != left) {
+            number.setPadding(left, number.getPaddingTop(), number.getPaddingRight(), number.getPaddingBottom());
+        }
+    }
+
+    private int mSongFreq;
+    private String mSongText = "";
+    private SongArt.Song mSong;
+
+    /** Top-right box under the clock: artist and song from the station's text, then the cover. */
+    private void showSong(int freq, int stationLogo, int color) {
+        TextView tvArtist = mActivity.findViewById(R.id.tvPanelName);
+        TextView tvTitle = mActivity.findViewById(R.id.tvPanelFreq);
+        android.widget.ImageView art = mActivity.findViewById(R.id.ivPanelLogo);
+        TextView rt = mActivity.findViewById(R.id.tvRdsInfo);
+        TextView ps = mActivity.findViewById(R.id.tvRdsName);
+        String text = rt != null && rt.getText() != null ? rt.getText().toString().trim() : "";
+        if (freq != mSongFreq) {
+            mSongFreq = freq;
+            mSongText = "";
+            mSong = null;
+        }
+        if (!text.equals(mSongText)) {
+            mSongText = text;
+            mSong = null;
+            if (!text.isEmpty()) {
+                final int forFreq = freq;
+                SongArt.lookup(text, ps != null ? ps.getText().toString() : null, (forText, song) -> {
+                    if (forFreq == mSongFreq && forText.equals(mSongText)) {
+                        mSong = song;
+                        if (mRunning) refresh();
+                    }
+                });
+            }
+        }
+
+        String artist, title;
+        if (mSong != null) {
+            artist = mSong.artist;
+            title = mSong.title;
+        } else {
+            artist = text; // a slogan or anything that isn't a song: shown as sent
+            title = "";
+        }
+        if (tvArtist != null) {
+            MainActivity.setTextIfChanged(tvArtist, artist);
+            MainActivity.setVisibilityIfChanged(tvArtist, artist.isEmpty() ? View.INVISIBLE : View.VISIBLE);
+            if (tvArtist.getCurrentTextColor() != color) tvArtist.setTextColor(color);
+        }
+        if (tvTitle != null) {
+            MainActivity.setTextIfChanged(tvTitle, title);
+            MainActivity.setVisibilityIfChanged(tvTitle, title.isEmpty() ? View.GONE : View.VISIBLE);
+            if (tvTitle.getCurrentTextColor() != color) tvTitle.setTextColor(color);
+        }
+        if (art != null) {
+            String url = mSong != null ? mSong.artUrl : null;
+            String key = url != null ? "url:" + url : "res:" + stationLogo;
+            if (!key.equals(art.getTag())) {
+                art.setTag(key);
+                if (url != null) {
+                    com.bumptech.glide.RequestBuilder<android.graphics.drawable.Drawable> req =
+                            com.bumptech.glide.Glide.with(art).load(url).dontAnimate();
+                    if (stationLogo != 0) req = req.error(stationLogo);
+                    req.into(art);
+                } else {
+                    com.bumptech.glide.Glide.with(art).clear(art);
+                    if (stationLogo != 0) art.setImageResource(stationLogo); else art.setImageDrawable(null);
+                }
+            }
+            MainActivity.setVisibilityIfChanged(art, (url != null || stationLogo != 0) ? View.VISIBLE : View.INVISIBLE);
         }
     }
 
