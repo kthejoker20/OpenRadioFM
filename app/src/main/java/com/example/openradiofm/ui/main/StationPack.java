@@ -35,6 +35,7 @@ final class StationPack {
     static int logoRes(int freqKHz) {
         switch (freqKHz) {
             case 94100: return R.drawable.station_94100;  // WJJO "Solid Rock 94.1 JJO"
+            case 94300: return R.drawable.station_94300;  // WYDR "94.3 Jack FM" (Neenah-Menasha)
             case 95100: return R.drawable.station_95100;  // WIIL "95 WIIL Rock"
             case 95700: return R.drawable.station_95700;  // WRIT "95.7 BIG FM"
             case 98300: return R.drawable.station_98300;  // WJMR "Jammin' 98.3"
@@ -60,7 +61,7 @@ final class StationPack {
         }
         if (repo == null) return;
         File dir = repo.getPreferredLogoDir();
-        for (int freq : new int[]{94100, 95100, 95700, 98300, 102900}) {
+        for (int freq : new int[]{94100, 94300, 95100, 95700, 98300, 102900}) {
             File f = new File(dir, freq + ".png");
             if (f.exists() && f.length() > 0) continue;
             try (FileOutputStream out = new FileOutputStream(f)) {
