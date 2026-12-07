@@ -219,6 +219,17 @@ public class ControlPanelManager {
     }
 
     private void openGpsMapsIntent() {
+        // Stereo build: the HCN stereo has no maps app; open CarLink so maps come from
+        // Android Auto / CarPlay on the phone. Falls back to any maps app, then the toast.
+        try {
+            Intent carLink = mActivity.getPackageManager().getLaunchIntentForPackage("com.carlink.app");
+            if (carLink != null) {
+                carLink.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                mActivity.startActivity(carLink);
+                return;
+            }
+        } catch (Exception ignored) {
+        }
         try {
             Intent mapIntent = new Intent(Intent.ACTION_VIEW, Uri.parse("geo:0,0?q="));
             mapIntent.setFlags(Intent.FLAG_ACTIVITY_NEW_TASK);

@@ -47,5 +47,5 @@
     <color name="night_background">#0D1117</color>        <!-- Fondo oscuro profundo -->
 
     <!-- Modo Día: fondo (beige suave; texto/íconos siguen en negro) -->
-    <color name="day_mode_background">#EDE4D3</color>
+    <color name="day_mode_background">#FFFFFF</color>
 </resources>

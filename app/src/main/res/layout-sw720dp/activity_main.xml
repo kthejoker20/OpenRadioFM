@@ -186,10 +186,19 @@
                 app:autoSizeStepGranularity="1sp"
                 android:visibility="invisible" />
 
-            <Space
-                android:layout_width="0dp"
-                android:layout_height="0dp"
-                android:layout_weight="1" />
+            <TextClock
+            android:id="@+id/tvV2Clock"
+            android:layout_width="0dp"
+            android:layout_height="52dp"
+            android:layout_weight="1"
+            android:gravity="center"
+            android:includeFontPadding="false"
+            android:maxLines="1"
+            android:format12Hour="h:mm"
+            android:format24Hour="H:mm"
+            android:textColor="@color/white"
+            android:textSize="34sp"
+            android:textStyle="bold" />
 
             <LinearLayout
                 android:layout_width="wrap_content"
@@ -553,7 +562,7 @@
     <!-- ====================================================================================== -->
 
     <!-- Logo Box (Matches Frequency Box Height strictly) -->
-    <LinearLayout
+    <FrameLayout
         android:id="@+id/boxLogo"
         android:layout_width="0dp"
         android:layout_height="0dp"
@@ -563,7 +572,6 @@
         android:layout_marginEnd="@dimen/layout_v2_screen_edge_padding"
         android:layout_marginBottom="8dp"
         android:padding="16dp"
-        android:orientation="vertical"
         app:layout_constraintTop_toTopOf="parent"
         app:layout_constraintBottom_toTopOf="@+id/btnSeekDown"
         app:layout_constraintStart_toEndOf="@id/guideline_col2"
@@ -575,7 +583,45 @@
             android:layout_height="match_parent"
             android:adjustViewBounds="true"
             android:scaleType="fitCenter" />
-    </LinearLayout>
+
+        <!-- Stereo build: station name and frequency in place of the logo art -->
+        <LinearLayout
+            android:id="@+id/boxStationText"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:gravity="center"
+            android:orientation="vertical"
+            android:visibility="gone">
+
+            <androidx.appcompat.widget.AppCompatTextView
+                android:id="@+id/tvPanelName"
+                android:layout_width="match_parent"
+                android:layout_height="0dp"
+                android:layout_weight="1"
+                android:gravity="center"
+                android:maxLines="2"
+                android:textColor="@color/white"
+                android:textStyle="bold"
+                app:autoSizeTextType="uniform"
+                app:autoSizeMinTextSize="16sp"
+                app:autoSizeMaxTextSize="64sp"
+                app:autoSizeStepGranularity="2sp" />
+
+            <androidx.appcompat.widget.AppCompatTextView
+                android:id="@+id/tvPanelFreq"
+                android:layout_width="match_parent"
+                android:layout_height="0dp"
+                android:layout_weight="1"
+                android:gravity="center"
+                android:maxLines="1"
+                android:textColor="@color/white"
+                android:textStyle="bold"
+                app:autoSizeTextType="uniform"
+                app:autoSizeMinTextSize="16sp"
+                app:autoSizeMaxTextSize="72sp"
+                app:autoSizeStepGranularity="2sp" />
+        </LinearLayout>
+    </FrameLayout>
 
 
     <!-- Controls Row 1 (Android/Save) - WEIGHTED CHAIN -->

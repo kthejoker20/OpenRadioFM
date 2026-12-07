@@ -1713,12 +1713,15 @@ public class MainActivity extends AppCompatActivity implements RadioUiHost {
     protected void onResume() {
         super.onResume();
         if (mLifecycleCoordinator != null) mLifecycleCoordinator.onResume();
+        if (mStereoPanel == null) mStereoPanel = new StereoPanel(this);
+        mStereoPanel.start();
         // K706 Root Edition: al volver al frente, empujar estado al widget OEM para que se “despierte”.
         pushOemWidgetStateOnAppOpenIfPossible();
     }
 
     @Override
     protected void onPause() {
+        if (mStereoPanel != null) mStereoPanel.stop();
         if (mLifecycleCoordinator != null) mLifecycleCoordinator.onPause();
         super.onPause();
     }
@@ -3691,6 +3694,18 @@ public class MainActivity extends AppCompatActivity implements RadioUiHost {
     @Override
     public void setCurrentPi(String pi) {
         mCurrentPi = pi;
+    }
+
+    StereoPanel mStereoPanel;
+
+    /** HCN headlights (see {@link StereoPanel}): lights on = Night Mode, lights off = Day Mode. */
+    void applyHeadlightSkin(boolean lightsOn) {
+        if (mThemeManager == null) return;
+        ThemeManager.Skin target = lightsOn ? ThemeManager.Skin.NIGHT_MODE : ThemeManager.Skin.DAY_MODE;
+        if (mThemeManager.getActiveSkin() == target) return;
+        Log.d(TAG, "HCN headlights: skin -> " + target.displayName);
+        mThemeManager.setSkin(target);
+        applySkin(target);
     }
 
     // === V24.5: HARDWARE AUTOMATION HANDLERS (K706 EXCLUSIVE) ===

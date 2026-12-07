@@ -25,6 +25,8 @@
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
     <uses-permission android:name="android.permission.CAPTURE_AUDIO_OUTPUT" />
     <queries>
+        <!-- GPS button opens CarLink (Android Auto / CarPlay) -->
+        <package android:name="com.carlink.app" />
         <!-- NWD Service -->
         <package android:name="com.nwd.radio.service" />
         <intent>

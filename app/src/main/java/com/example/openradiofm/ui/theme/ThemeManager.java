@@ -22,7 +22,7 @@ public class ThemeManager {
     // Skins disponibles
     public enum Skin {
         NIGHT_MODE("Night Mode", "#2A2A2A"),
-        DAY_MODE("Day Mode", "#EDE4D3"),
+        DAY_MODE("Day Mode", "#FFFFFF"),
         CLASSIC("Classic", "#B0B0B0"),
         ORANGE("Orange", "#FF8C00"),
         BLUE("Blue", "#00A8FF"),

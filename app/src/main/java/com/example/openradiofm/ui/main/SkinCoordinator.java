@@ -123,20 +123,24 @@ public class SkinCoordinator {
             mActivity.mSimpleLayoutManager.applyColors(isNight);
         }
 
-        if (mActivity.mNightModeManager != null) {
-            if (isNight) mActivity.mNightModeManager.applyNightModeColors(mActivity.mLastFreq);
-            else mActivity.mNightModeManager.resetNightModeColors(mActivity.mLastFreq);
-        }
-
+        // Undo the old skin's tint before applying the new one, so a direct Day <-> Night switch
+        // (headlights) keeps the new colours: the resets paint white over everything.
         try {
-            if (mActivity.mDayModeManager != null) {
-                if (isDay) {
-                    mActivity.mDayModeManager.applyDayModeColors(mActivity.mLastFreq);
-                } else if (prevSkin == ThemeManager.Skin.DAY_MODE) {
-                    mActivity.mDayModeManager.resetDayModeColors(mActivity.mLastFreq);
-                }
+            if (mActivity.mDayModeManager != null && !isDay && prevSkin == ThemeManager.Skin.DAY_MODE) {
+                mActivity.mDayModeManager.resetDayModeColors(mActivity.mLastFreq);
             }
         } catch (Exception ignored) {}
+        if (mActivity.mNightModeManager != null && !isNight) {
+            mActivity.mNightModeManager.resetNightModeColors(mActivity.mLastFreq);
+        }
+        try {
+            if (mActivity.mDayModeManager != null && isDay) {
+                mActivity.mDayModeManager.applyDayModeColors(mActivity.mLastFreq);
+            }
+        } catch (Exception ignored) {}
+        if (mActivity.mNightModeManager != null && isNight) {
+            mActivity.mNightModeManager.applyNightModeColors(mActivity.mLastFreq);
+        }
 
         if (!isNight && !isDay) {
             applyClearButtonIconTint(isClear);
