@@ -20,7 +20,8 @@ import com.example.openradiofm.ui.theme.ThemeManager;
  *   <li>The logo box on the right shows the station's own name (the one saved with "edit name")
  *       and its frequency instead of logo art, so the station is always readable even when the
  *       RDS text scrolls song titles.</li>
- *   <li>The clock in the top bar takes the colour of the active skin.</li>
+ *   <li>The clock in the top bar takes the colour of the active skin, with the car's outside
+ *       temperature next to it once the stereo has reported one ({@link OutsideTemp}).</li>
  *   <li>Headlights: the HCN firmware switches Settings.System {@code screen_brightness} between
  *       {@code day_screen_brightness} (lights off) and {@code night_screen_brightness} (lights on).
  *       Lights on applies Night Mode (black and blue), lights off applies Day Mode (white).
@@ -64,6 +65,7 @@ public final class StereoPanel {
     public void start() {
         if (mRunning) return;
         mRunning = true;
+        OutsideTemp.listen(mActivity);
         mLightsOn = null; // apply the current state once on every return to the screen
         if (headlightLevels() != null) {
             try {
@@ -135,6 +137,14 @@ public final class StereoPanel {
 
         TextView clock = mActivity.findViewById(R.id.tvV2Clock);
         if (clock != null && clock.getCurrentTextColor() != color) clock.setTextColor(color);
+
+        TextView temp = mActivity.findViewById(R.id.tvV2Temp);
+        if (temp != null) {
+            String t = OutsideTemp.last(mActivity);
+            MainActivity.setVisibilityIfChanged(temp, t != null ? View.VISIBLE : View.GONE);
+            if (t != null) MainActivity.setTextIfChanged(temp, t);
+            if (temp.getCurrentTextColor() != color) temp.setTextColor(color);
+        }
     }
 
     private int textColor() {

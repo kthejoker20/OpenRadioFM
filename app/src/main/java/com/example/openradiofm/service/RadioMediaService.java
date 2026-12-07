@@ -300,6 +300,7 @@ public class RadioMediaService extends MediaBrowserServiceCompat {
     @Override
     public void onCreate() {
         super.onCreate();
+        com.example.openradiofm.ui.main.OutsideTemp.listen(this); // keep catching it while the radio plays in the background
         mNotificationManager = (NotificationManager) getSystemService(NOTIFICATION_SERVICE);
         createNotificationChannel();
 
