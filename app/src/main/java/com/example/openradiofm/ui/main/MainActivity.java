@@ -1019,6 +1019,7 @@ public class MainActivity extends AppCompatActivity implements RadioUiHost {
 
                 // Inicializar Managers que dependen del repo/db
                 if (mPresetManager == null) {
+                    StationPack.apply(MainActivity.this, mRepository, mPrefs); // personal build: fixed FM1 presets + logos
                     mPresetManager = new PresetManager(MainActivity.this, mRepository, mPrefs, PRESETS_COUNT);
                     View root = findViewById(android.R.id.content);
                     mPresetManager.bindViews(root, isV3LayoutActive());

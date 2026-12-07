@@ -658,6 +658,17 @@
                 app:autoSizeMinTextSize="16sp"
                 app:autoSizeMaxTextSize="72sp"
                 app:autoSizeStepGranularity="2sp" />
+
+            <ImageView
+                android:id="@+id/ivPanelLogo"
+                android:layout_width="match_parent"
+                android:layout_height="0dp"
+                android:layout_weight="1.6"
+                android:layout_marginTop="6dp"
+                android:adjustViewBounds="true"
+                android:contentDescription="@null"
+                android:scaleType="fitCenter"
+                android:visibility="gone" />
         </LinearLayout>
     </FrameLayout>
 

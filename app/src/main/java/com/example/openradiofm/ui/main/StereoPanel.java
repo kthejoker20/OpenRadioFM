@@ -17,9 +17,9 @@ import com.example.openradiofm.ui.theme.ThemeManager;
 /**
  * Additions for the HCN / MT8163 stereo, Layout 2 only:
  * <ul>
- *   <li>The logo box on the right shows the station's own name (the one saved with "edit name")
- *       and its frequency instead of logo art, so the station is always readable even when the
- *       RDS text scrolls song titles.</li>
+ *   <li>The logo box on the right shows the station's number, big, with its built-in logo under it
+ *       ({@link StationPack}), instead of the art, so it is always readable even when the RDS text
+ *       scrolls song titles.</li>
  *   <li>The top of that box shows the time (12-hour, AM/PM) in the colour of the active skin, with
  *       the car's outside temperature next to it once the stereo has reported one ({@link OutsideTemp}).</li>
  *   <li>Headlights: the HCN firmware switches Settings.System {@code screen_brightness} between
@@ -129,25 +129,25 @@ public final class StereoPanel {
         int freq = mActivity.mLastFreq;
         boolean am = mActivity.mCurrentBand >= 3;
 
+        // The station once: its number, big, and its built-in logo under it (StationPack).
         TextView tvName = mActivity.findViewById(R.id.tvPanelName);
+        if (tvName != null) MainActivity.setVisibilityIfChanged(tvName, View.GONE);
         TextView tvFreq = mActivity.findViewById(R.id.tvPanelFreq);
-        String name = null;
-        if (freq > 0) {
-            name = mActivity.getSharedPreferences("RadioStationNames", android.content.Context.MODE_PRIVATE)
-                    .getString("CUSTOM_" + freq, null);
-        }
-        if (tvName != null) {
-            boolean hasName = name != null && !name.trim().isEmpty();
-            MainActivity.setVisibilityIfChanged(tvName, hasName ? View.VISIBLE : View.GONE);
-            if (hasName) MainActivity.setTextIfChanged(tvName, name.trim());
-            if (tvName.getCurrentTextColor() != color) tvName.setTextColor(color);
-        }
         if (tvFreq != null) {
             String f = freq <= 0 ? ""
-                    : am ? freq + " AM"
-                    : String.format(java.util.Locale.US, "%.1f FM", freq / 1000.0);
+                    : am ? String.valueOf(freq)
+                    : String.format(java.util.Locale.US, "%.1f", freq / 1000.0);
             MainActivity.setTextIfChanged(tvFreq, f);
             if (tvFreq.getCurrentTextColor() != color) tvFreq.setTextColor(color);
+        }
+        android.widget.ImageView logoView = mActivity.findViewById(R.id.ivPanelLogo);
+        if (logoView != null) {
+            int res = am ? 0 : StationPack.logoRes(freq);
+            if (logoView.getTag() == null || (int) logoView.getTag() != res) {
+                logoView.setTag(res);
+                if (res != 0) logoView.setImageResource(res); else logoView.setImageDrawable(null);
+            }
+            MainActivity.setVisibilityIfChanged(logoView, res != 0 ? View.VISIBLE : View.GONE);
         }
 
         TextView clock = mActivity.findViewById(R.id.tvV2Clock);
