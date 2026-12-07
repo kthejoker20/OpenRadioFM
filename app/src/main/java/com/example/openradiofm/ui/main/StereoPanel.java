@@ -25,7 +25,9 @@ import com.example.openradiofm.ui.theme.ThemeManager;
  *   <li>Headlights: the HCN firmware switches Settings.System {@code screen_brightness} between
  *       {@code day_screen_brightness} (lights off) and {@code night_screen_brightness} (lights on).
  *       Lights on applies Night Mode (black and blue), lights off applies Day Mode (white).
- *       Only on units that have both keys with different values.</li>
+ *       Only on units that have both keys with different values. When the two levels are equal
+ *       the lights move nothing, so the screen is moved one step and the firmware saves that as the
+ *       current mode's level ({@link #separateEqualLevels}, needs "Modify system settings").</li>
  * </ul>
  */
 public final class StereoPanel {
@@ -58,6 +60,15 @@ public final class StereoPanel {
         }
     };
 
+    /** The day or night level changed: set equal levels apart, then follow the lights. */
+    private final ContentObserver mLevelsObserver = new ContentObserver(mHandler) {
+        @Override
+        public void onChange(boolean selfChange, Uri uri) {
+            separateEqualLevels();
+            checkHeadlights();
+        }
+    };
+
     public StereoPanel(MainActivity activity) {
         mActivity = activity;
     }
@@ -67,10 +78,13 @@ public final class StereoPanel {
         mRunning = true;
         OutsideTemp.listen(mActivity);
         mLightsOn = null; // apply the current state once on every return to the screen
-        if (headlightLevels() != null) {
+        if (hasLevelKeys()) {
+            separateEqualLevels();
             try {
-                mActivity.getContentResolver().registerContentObserver(
-                        Settings.System.getUriFor(KEY_BRIGHTNESS), false, mBrightnessObserver);
+                ContentResolver cr = mActivity.getContentResolver();
+                cr.registerContentObserver(Settings.System.getUriFor(KEY_BRIGHTNESS), false, mBrightnessObserver);
+                cr.registerContentObserver(Settings.System.getUriFor(KEY_DAY), false, mLevelsObserver);
+                cr.registerContentObserver(Settings.System.getUriFor(KEY_NIGHT), false, mLevelsObserver);
             } catch (Exception e) {
                 Log.w(TAG, "brightness observer not registered: " + e.getMessage());
             }
@@ -84,6 +98,7 @@ public final class StereoPanel {
         mHandler.removeCallbacks(mTick);
         try {
             mActivity.getContentResolver().unregisterContentObserver(mBrightnessObserver);
+            mActivity.getContentResolver().unregisterContentObserver(mLevelsObserver);
         } catch (Exception ignored) {
         }
     }
@@ -173,6 +188,80 @@ public final class StereoPanel {
         } catch (Exception e) {
             return null;
         }
+    }
+
+    private Integer level(String key) {
+        try {
+            String v = Settings.System.getString(mActivity.getContentResolver(), key);
+            return v == null ? null : Integer.parseInt(v.trim());
+        } catch (Exception e) {
+            return null;
+        }
+    }
+
+    /** The unit keeps a day and a night level (HCN). */
+    private boolean hasLevelKeys() {
+        return level(KEY_DAY) != null && level(KEY_NIGHT) != null;
+    }
+
+    /**
+     * Equal day and night levels (the stereo's slider at its floor for both) leave the headlights
+     * invisible. Moving screen_brightness one step does what the slider does: the firmware saves it as
+     * the level of whichever mode is on (probe log 2026-12-07: 10 -> 9 saved night 9 at once), so the
+     * two levels end up one step apart. Asks for "Modify system settings" once if it isn't allowed.
+     */
+    /** How long the firmware gets to save a nudge before the levels are looked at again. */
+    private static final long SETTLE_MS = 3_000;
+    /** Shared by every screen start in this process: a start twice in a row nudges once. */
+    private static long sNudgedAt = -1;
+    /** An equal level the firmware did not save a nudge for: not tried again until the levels change. */
+    private static Integer sGaveUpLevel;
+
+    private void separateEqualLevels() {
+        Integer day = level(KEY_DAY), night = level(KEY_NIGHT);
+        if (day == null || !day.equals(night)) {
+            sGaveUpLevel = null; // they differ: a later equal pair is tried afresh
+            return;
+        }
+        if (day.equals(sGaveUpLevel)) return;
+        long nowMs = android.os.SystemClock.elapsedRealtime();
+        if (sNudgedAt >= 0 && nowMs - sNudgedAt < SETTLE_MS) return;
+        if (!Settings.System.canWrite(mActivity)) {
+            Log.w(TAG, "day and night levels are equal (" + day + "); Modify system settings is needed to set them apart");
+            android.content.SharedPreferences prefs =
+                    mActivity.getSharedPreferences("StereoExtras", android.content.Context.MODE_PRIVATE);
+            if (!prefs.getBoolean("asked_write_settings", false)) {
+                prefs.edit().putBoolean("asked_write_settings", true).apply();
+                try {
+                    mActivity.startActivity(new android.content.Intent(Settings.ACTION_MANAGE_WRITE_SETTINGS,
+                            Uri.parse("package:" + mActivity.getPackageName())));
+                } catch (Exception e) {
+                    Log.w(TAG, "permission screen: " + e.getMessage());
+                }
+            }
+            return;
+        }
+        Integer now = level(KEY_BRIGHTNESS);
+        int from = now != null ? now : day;
+        int to = from > 1 ? from - 1 : from + 1;
+        try {
+            Settings.System.putInt(mActivity.getContentResolver(), KEY_BRIGHTNESS, to);
+            Log.i(TAG, "day and night levels were equal (" + day + "): screen brightness " + from + " -> " + to);
+        } catch (Exception e) {
+            Log.w(TAG, "could not set the levels apart: " + e.getMessage());
+            return;
+        }
+        sNudgedAt = nowMs;
+        final int equal = day;
+        // A firmware that does not save it would leave them equal, and every return to the screen
+        // would dim it one more step: check once, then leave this pair alone.
+        mHandler.postDelayed(() -> {
+            Integer d = level(KEY_DAY), n = level(KEY_NIGHT);
+            if (d != null && d == equal && d.equals(n)) {
+                sGaveUpLevel = equal;
+                Log.w(TAG, "the levels are still equal (" + equal + "): the stereo didn't save the step; not trying again until they change");
+            }
+        }, SETTLE_MS);
     }
 
     private void checkHeadlights() {
