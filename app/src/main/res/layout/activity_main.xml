@@ -190,39 +190,11 @@
             android:visibility="invisible" />
 
         <!-- Empuja preset + nube al borde derecho del box; no colapsa si faltan iconos -->
-        <!-- Clock and the car's outside temperature (from the stereo's CAN box), centred together. -->
-        <LinearLayout
+        <!-- Spacer: the clock and outside temperature moved to the top of the station box (boxStationText). -->
+        <View
             android:layout_width="0dp"
             android:layout_height="52dp"
-            android:layout_weight="1"
-            android:gravity="center"
-            android:orientation="horizontal">
-
-            <TextClock
-                android:id="@+id/tvV2Clock"
-                android:layout_width="wrap_content"
-                android:layout_height="52dp"
-                android:gravity="center"
-                android:includeFontPadding="false"
-                android:maxLines="1"
-                android:format12Hour="h:mm"
-                android:format24Hour="H:mm"
-                android:textColor="@color/white"
-                android:textSize="34sp"
-                android:textStyle="bold" />
-
-            <TextView
-                android:id="@+id/tvV2Temp"
-                android:layout_width="wrap_content"
-                android:layout_height="52dp"
-                android:layout_marginStart="18dp"
-                android:gravity="center"
-                android:includeFontPadding="false"
-                android:maxLines="1"
-                android:textColor="@color/white"
-                android:textSize="28sp"
-                android:visibility="gone" />
-        </LinearLayout>
+            android:layout_weight="1" />
 
         <LinearLayout
             android:layout_width="wrap_content"
@@ -630,6 +602,52 @@
             android:gravity="center"
             android:orientation="vertical"
             android:visibility="gone">
+
+            <!-- Clock (12-hour, AM/PM) and the car's outside temperature, above the station. -->
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="0dp"
+                android:layout_weight="1"
+                android:gravity="center"
+                android:orientation="horizontal">
+
+                <TextClock
+                    android:id="@+id/tvV2Clock"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:includeFontPadding="false"
+                    android:maxLines="1"
+                    android:format12Hour="h:mm"
+                    android:format24Hour="h:mm"
+                    android:textColor="@color/white"
+                    android:textSize="52sp"
+                    android:textStyle="bold" />
+
+                <TextClock
+                    android:id="@+id/tvV2AmPm"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginStart="6dp"
+                    android:includeFontPadding="false"
+                    android:maxLines="1"
+                    android:format12Hour="a"
+                    android:format24Hour="a"
+                    android:textColor="@color/white"
+                    android:textSize="24sp"
+                    android:textStyle="bold" />
+
+                <TextView
+                    android:id="@+id/tvV2Temp"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginStart="22dp"
+                    android:includeFontPadding="false"
+                    android:maxLines="1"
+                    android:textColor="@color/white"
+                    android:textSize="40sp"
+                    android:textStyle="bold"
+                    android:visibility="gone" />
+            </LinearLayout>
 
             <androidx.appcompat.widget.AppCompatTextView
                 android:id="@+id/tvPanelName"
