@@ -25,17 +25,12 @@ import com.example.openradiofm.ui.theme.ThemeManager;
  *   <li>Headlights: the HCN firmware switches Settings.System {@code screen_brightness} between
  *       {@code day_screen_brightness} (lights off) and {@code night_screen_brightness} (lights on).
  *       Lights on applies Night Mode (black and blue), lights off applies Day Mode (white).
- *       Lights on counts only after sunset ({@link SunClock}): with the headlight switch on Automatic
- *       the stereo reports the lights on in daylight too. Only on units that have both keys with
- *       different values.</li>
+ *       Only on units that have both keys with different values.</li>
  * </ul>
  */
 public final class StereoPanel {
     private static final String TAG = "StereoPanel";
     private static final long TICK_MS = 500;
-    /** How often the headlights are checked again, so sunset switches to night with the lights on. */
-    private static final long SUN_CHECK_MS = 60_000;
-    private long mLastSunCheck;
 
     private static final String KEY_BRIGHTNESS = "screen_brightness";
     private static final String KEY_DAY = "day_screen_brightness";
@@ -52,11 +47,6 @@ public final class StereoPanel {
         public void run() {
             if (!mRunning) return;
             refresh();
-            long now = android.os.SystemClock.elapsedRealtime();
-            if (now - mLastSunCheck >= SUN_CHECK_MS) {
-                mLastSunCheck = now;
-                checkHeadlights();
-            }
             mHandler.postDelayed(this, TICK_MS);
         }
     };
@@ -76,7 +66,6 @@ public final class StereoPanel {
         if (mRunning) return;
         mRunning = true;
         OutsideTemp.listen(mActivity);
-        askForLocationOnce();
         mLightsOn = null; // apply the current state once on every return to the screen
         if (headlightLevels() != null) {
             try {
@@ -97,17 +86,6 @@ public final class StereoPanel {
             mActivity.getContentResolver().unregisterContentObserver(mBrightnessObserver);
         } catch (Exception ignored) {
         }
-    }
-
-    /** Asks once for location, so sunset is worked out where the car is (else from the time zone). */
-    private void askForLocationOnce() {
-        if (headlightLevels() == null) return;
-        if (mActivity.checkSelfPermission(android.Manifest.permission.ACCESS_COARSE_LOCATION)
-                == android.content.pm.PackageManager.PERMISSION_GRANTED) return;
-        android.content.SharedPreferences prefs = mActivity.getSharedPreferences("StereoExtras", android.content.Context.MODE_PRIVATE);
-        if (prefs.getBoolean("asked_location", false)) return;
-        prefs.edit().putBoolean("asked_location", true).apply();
-        mActivity.requestPermissions(new String[]{android.Manifest.permission.ACCESS_COARSE_LOCATION}, 4711);
     }
 
     // ---------------------------------------------------------------- panel and clock
@@ -206,11 +184,10 @@ public final class StereoPanel {
         } catch (Exception e) {
             return;
         }
-        boolean lightsReported = Math.abs(b - levels[1]) < Math.abs(b - levels[0]);
-        boolean lightsOn = lightsReported && SunClock.sunDown(mActivity);
+        boolean lightsOn = Math.abs(b - levels[1]) < Math.abs(b - levels[0]);
         if (mLightsOn != null && mLightsOn == lightsOn) return;
         mLightsOn = lightsOn;
-        Log.d(TAG, "headlights " + (lightsOn ? "on" : "off") + (lightsReported && !lightsOn ? " (reported on, sun up)" : "") + " (brightness " + b
+        Log.d(TAG, "headlights " + (lightsOn ? "on" : "off") + " (brightness " + b
                 + ", day " + levels[0] + ", night " + levels[1] + ")");
         mActivity.applyHeadlightSkin(lightsOn);
     }
