@@ -101,6 +101,9 @@ public class RadioMediaService extends MediaBrowserServiceCompat {
      * package) so a dynamic receiver in CarLink can catch it; the cover is a Deezer URL string.
      */
     public static final String ACTION_NOW_PLAYING = "com.example.openradiofm.NOW_PLAYING";
+    /** Personal build: CarLink's preset tiles — tune to the frequency in {@link #EXTRA_REMOTE_FREQ_KHZ}. */
+    public static final String ACTION_REMOTE_TUNE = "com.example.openradiofm.action.REMOTE_TUNE";
+    public static final String EXTRA_REMOTE_FREQ_KHZ = "freq_khz";
     /**
      * MT8163: al pasar de streaming online a FM, SourceService puede force-stop si nuestra
      * sesión sigue como “reproductor activo” y el mux entrega audio a com.hcn.autoradio.
@@ -673,6 +676,13 @@ public class RadioMediaService extends MediaBrowserServiceCompat {
         if (intent != null && ACTION_WIDGET_NEXT_PRESET.equals(intent.getAction())) {
             handleWidgetPresetSkip(1);
         }
+        if (intent != null && ACTION_REMOTE_TUNE.equals(intent.getAction())) {
+            int freq = intent.getIntExtra(EXTRA_REMOTE_FREQ_KHZ, 0);
+            if (freq > 0 && mMediaSession != null) {
+                // Same path as Android Auto's preset list.
+                mMediaSession.getController().getTransportControls().playFromMediaId(RECENT_PREFIX + freq, null);
+            }
+        }
         if (intent != null && ACTION_WIDGET_SEEK_DOWN.equals(intent.getAction())) {
             handleWidgetSeek(-1);
         }
@@ -698,6 +708,7 @@ public class RadioMediaService extends MediaBrowserServiceCompat {
                                         || ACTION_WIDGET_SEEK_DOWN.equals(intent.getAction())
                                         || ACTION_WIDGET_SEEK_UP.equals(intent.getAction())
                                         || ACTION_WIDGET_TOGGLE_MUTE.equals(intent.getAction())
+                                        || ACTION_REMOTE_TUNE.equals(intent.getAction())
                         ));
         return keepSticky ? START_STICKY : START_NOT_STICKY;
     }
@@ -1535,11 +1546,31 @@ public class RadioMediaService extends MediaBrowserServiceCompat {
             if (logo != null) i.putExtra("logo", logo);
             i.putExtra("signal", mNpSignalBars);
             i.putExtra("playing", mIsPlaying);
+            putNowPlayingPresets(i);
             i.setFlags(Intent.FLAG_INCLUDE_STOPPED_PACKAGES);
             sendBroadcast(i);
         } catch (Exception e) {
             Log.w(TAG, "emitNowPlaying() failed", e);
         }
+    }
+
+    /** Personal build: the current band's saved presets for CarLink's tiles, in slot order ("presets_khz" + "preset_names"). */
+    private void putNowPlayingPresets(Intent i) {
+        if (mPresetPrefs == null) return;
+        int band = getCurrentBandOrDefault(0);
+        ArrayList<Integer> freqs = new ArrayList<>();
+        ArrayList<String> names = new ArrayList<>();
+        for (int slot = 0; slot < AppConstants.PRESETS_COUNT; slot++) {
+            int freq = mPresetPrefs.getInt("P" + (slot + 1) + "_B" + band, 0);
+            if (freq <= 0) continue;
+            String name = getStoredName(freq);
+            freqs.add(freq);
+            names.add(name == null || name.isEmpty() || name.matches("\\d+") ? "" : name.trim());
+        }
+        int[] khz = new int[freqs.size()];
+        for (int k = 0; k < khz.length; k++) khz[k] = freqs.get(k);
+        i.putExtra("presets_khz", khz);
+        i.putExtra("preset_names", names.toArray(new String[0]));
     }
 
     /** Personal build: the station's logo for CarLink, scaled to at most 160 px; null when the station has none. */

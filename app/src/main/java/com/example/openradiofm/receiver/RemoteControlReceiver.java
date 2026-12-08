@@ -15,7 +15,8 @@ import com.example.openradiofm.service.RadioMediaService;
  *
  * Contract (see also {@link RadioMediaService#ACTION_NOW_PLAYING}):
  *   action  com.example.openradiofm.REMOTE_CONTROL
- *   extra   "cmd"  one of: seek_up, seek_down, prev_preset, next_preset, toggle
+ *   extra   "cmd"  one of: seek_up, seek_down, prev_preset, next_preset, toggle, tune
+ *   extra   "freq_khz" (int) with cmd "tune": the frequency to tune to
  */
 public class RemoteControlReceiver extends BroadcastReceiver {
     private static final String TAG = "RemoteControlReceiver";
@@ -37,12 +38,14 @@ public class RemoteControlReceiver extends BroadcastReceiver {
             case "next_preset":  svcAction = RadioMediaService.ACTION_WIDGET_NEXT_PRESET; break;
             case "toggle":
             case "play_pause":   svcAction = RadioMediaService.ACTION_WIDGET_TOGGLE_MUTE; break;
+            case "tune":         svcAction = RadioMediaService.ACTION_REMOTE_TUNE; break;
             default: return;
         }
 
         try {
             Intent svc = new Intent(context, RadioMediaService.class);
             svc.setAction(svcAction);
+            svc.putExtra(RadioMediaService.EXTRA_REMOTE_FREQ_KHZ, intent.getIntExtra(RadioMediaService.EXTRA_REMOTE_FREQ_KHZ, 0));
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
                 context.startForegroundService(svc);
             } else {
