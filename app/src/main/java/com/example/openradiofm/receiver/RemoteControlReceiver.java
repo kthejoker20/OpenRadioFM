@@ -15,7 +15,8 @@ import com.example.openradiofm.service.RadioMediaService;
  *
  * Contract (see also {@link RadioMediaService#ACTION_NOW_PLAYING}):
  *   action  com.example.openradiofm.REMOTE_CONTROL
- *   extra   "cmd"  one of: seek_up, seek_down, prev_preset, next_preset, toggle, tune
+ *   extra   "cmd"  one of: seek_up, seek_down, prev_preset, next_preset, toggle, tune, status
+ *           ("status": re-send now-playing if the radio service already runs; never starts it)
  *   extra   "freq_khz" (int) with cmd "tune": the frequency to tune to
  */
 public class RemoteControlReceiver extends BroadcastReceiver {
@@ -30,6 +31,10 @@ public class RemoteControlReceiver extends BroadcastReceiver {
         final String cmd = intent.getStringExtra(EXTRA_CMD);
         if (cmd == null) return;
 
+        if ("status".equals(cmd)) {
+            RadioMediaService.emitNowPlayingIfRunning();
+            return;
+        }
         String svcAction = null;
         switch (cmd) {
             case "seek_up":      svcAction = RadioMediaService.ACTION_WIDGET_SEEK_UP; break;

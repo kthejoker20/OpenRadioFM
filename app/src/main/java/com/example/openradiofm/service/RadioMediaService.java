@@ -156,6 +156,14 @@ public class RadioMediaService extends MediaBrowserServiceCompat {
     private volatile String mNpCoverUrl = null;
     private volatile int mNpSignalBars = 0;
     private volatile String mNpLookedUpRt = null;
+    /** Personal build: the running service, so CarLink can ask for now-playing without starting the radio. */
+    private static volatile RadioMediaService sInstance;
+
+    /** Personal build: CarLink started and asks what is playing: answered only when the service already runs. */
+    public static void emitNowPlayingIfRunning() {
+        RadioMediaService s = sInstance;
+        if (s != null) s.mMainHandler.post(s::emitNowPlaying);
+    }
     /** Personal build: the engine sends real signal levels (most do; the MT8163's HCN service never does). */
     private volatile boolean mNpRealSignal = false;
     /** Personal build: stereo lock as last reported (null: not reported on this frequency yet). */
@@ -333,6 +341,7 @@ public class RadioMediaService extends MediaBrowserServiceCompat {
 
     @Override
     public void onCreate() {
+        sInstance = this; // personal build: CarLink's "status" request reaches a running service only
         super.onCreate();
         com.example.openradiofm.ui.main.OutsideTemp.listen(this); // keep catching it while the radio plays in the background
         mNotificationManager = (NotificationManager) getSystemService(NOTIFICATION_SERVICE);
@@ -3070,6 +3079,7 @@ public class RadioMediaService extends MediaBrowserServiceCompat {
 
     @Override
     public void onDestroy() {
+        if (sInstance == this) sInstance = null;
         unregisterK706UtilEventKeyBridgeIfNeeded();
         unregisterQs6NwdKeyBridgeIfNeeded();
         abandonK706OemSteeringAudioFocus();
