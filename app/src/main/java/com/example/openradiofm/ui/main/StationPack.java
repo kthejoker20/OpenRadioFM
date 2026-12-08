@@ -14,8 +14,6 @@ import java.io.FileOutputStream;
 /**
  * Personal build: the owner's stations around Milwaukee / Hartford, WI.
  * <ul>
- *   <li>FM1 presets 1-6 are put back to these stations, in this order, at every start. Every
- *       other slot (FM1 7-18, the other bands) is left alone for stations added by hand.</li>
  *   <li>Their logos ship inside the app (the online logo service has almost no US stations) and
  *       are written to the logo folder as {@code <kHz>.png}, which the preset buttons and the
  *       background already look for. Matched by frequency, so a station saved in another slot
@@ -24,12 +22,36 @@ import java.io.FileOutputStream;
  */
 final class StationPack {
     private static final String TAG = "StationPack";
-    private static final int FM1 = 0;
-
-    /** FM1 presets 1..n in kHz. */
-    static final int[] FIXED_FM1 = {94100, 94300, 95700, 98300, 102900, 95100};
-
     private StationPack() {}
+
+    private static int sModelFreq = -1;
+    private static Object sModel;
+
+    /** Forget the cached logo, e.g. after one was downloaded. */
+    static void invalidate() {
+        sModelFreq = -1;
+    }
+
+    /**
+     * What to show for a station: a built-in logo (Integer resource), a logo file in the logo
+     * folder (String path, downloaded or added by hand), or null.
+     */
+    static Object logoModel(RadioRepository repo, int freqKHz) {
+        if (freqKHz == sModelFreq) return sModel;
+        Object m = null;
+        int res = logoRes(freqKHz);
+        if (res != 0) {
+            m = res;
+        } else if (repo != null && freqKHz > 0) {
+            try {
+                m = repo.getLogoPath(freqKHz, null);
+            } catch (Exception ignored) {
+            }
+        }
+        sModelFreq = freqKHz;
+        sModel = m;
+        return m;
+    }
 
     /** The built-in logo for a frequency in kHz, or 0. */
     static int logoRes(int freqKHz) {
@@ -45,19 +67,11 @@ final class StationPack {
     }
 
     static void apply(MainActivity activity, RadioRepository repo, SharedPreferences presets) {
-        if (presets != null) {
-            SharedPreferences.Editor e = null;
-            for (int i = 0; i < FIXED_FM1.length; i++) {
-                String key = "P" + (i + 1) + "_B" + FM1;
-                if (presets.getInt(key, 0) != FIXED_FM1[i]) {
-                    if (e == null) e = presets.edit();
-                    e.putInt(key, FIXED_FM1[i]);
-                }
-            }
-            if (e != null) {
-                e.apply();
-                Log.i(TAG, "FM1 presets 1-" + FIXED_FM1.length + " put back");
-            }
+        // Night mode tints preset logos one colour by default; these logos read better in their own
+        // colours. Switched off once; the setting in the app still turns it back on.
+        if (presets != null && !presets.getBoolean("personal_night_logos_set", false)) {
+            presets.edit().putBoolean("pref_night_logos", false)
+                    .putBoolean("personal_night_logos_set", true).apply();
         }
         if (repo == null) return;
         File dir = repo.getPreferredLogoDir();

@@ -21,6 +21,10 @@ public class SongArtTest {
         song("Duran Duran - Hungry Like the Wolf - 95.7 BIG FM", "Duran Duran", "Hungry Like the Wolf");
         song("Stand by Me by Ben E. King", "Ben E. King", "Stand by Me");
         song("Ben E. King - Stand by Me", "Ben E. King", "Stand by Me");
+        // Seen on a station: title and artist with a gap and no separator.
+        song("Downtown   Lady A", "Downtown", "Lady A");
+        song("Downtown  ady A", "Downtown", "ady A");
+        song("Downtown\r\u0000Lady A", "Downtown", "Lady A");
     }
 
     @Test

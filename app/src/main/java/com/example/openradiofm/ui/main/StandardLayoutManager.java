@@ -88,9 +88,8 @@ public class StandardLayoutManager {
     public void setFrequencyText(int freq, String text, int currentBandInt) {
         if (tvFrequency != null) {
             String targetText;
-            if (text != null && !text.isEmpty()) {
-                targetText = text;
-            } else if (currentBandInt >= 3) { // AM
+            // Personal build: always the number; a scrolling station name here showed pieces ("dy A").
+            if (currentBandInt >= 3) { // AM
                 targetText = String.valueOf(freq);
             } else {
                 targetText = String.format(java.util.Locale.US, "%.1f", freq / 1000.0);

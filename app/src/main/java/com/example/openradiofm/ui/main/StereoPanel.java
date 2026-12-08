@@ -126,12 +126,22 @@ public final class StereoPanel {
 
         int freq = mActivity.mLastFreq;
         boolean am = mActivity.mCurrentBand >= 3;
-        int stationLogo = (!on || am) ? 0 : StationPack.logoRes(freq);
+        Object stationLogo = (!on || am) ? null : StationPack.logoModel(mActivity.mRepository, freq);
         showMiddleLogo(stationLogo);
         if (!on) return;
 
         int color = textColor();
         showSong(freq, stationLogo, color);
+        logRadioText(freq);
+        if (!am && mActivity.mRepository != null) {
+            TextView ps = mActivity.findViewById(R.id.tvRdsName);
+            OnlineLogos.maybeFetch(mActivity, mActivity.mRepository.getPreferredLogoDir(), freq, stationLogo != null,
+                    ps != null ? ps.getText().toString() : null, mSongText, khz -> {
+                        StationPack.invalidate();
+                        if (mActivity.mPresetManager != null) mActivity.mPresetManager.refreshButtons(mActivity.mCurrentBand);
+                        if (mRunning) refresh();
+                    });
+        }
 
         TextView clock = mActivity.findViewById(R.id.tvV2Clock);
         if (clock != null && clock.getCurrentTextColor() != color) clock.setTextColor(color);
@@ -149,18 +159,15 @@ public final class StereoPanel {
 
     // ---------------------------------------------------------------- middle box and song
 
-    /** The station's logo on the left of the middle box, the number moved to the right; 0 puts it back. */
-    private void showMiddleLogo(int res) {
+    /** The station's logo on the left of the middle box, the number moved to the right; null puts it back. */
+    private void showMiddleLogo(Object logo) {
         android.widget.ImageView mid = mActivity.findViewById(R.id.ivMidLogo);
         View box = mActivity.findViewById(R.id.boxFrequency);
         TextView number = mActivity.findViewById(R.id.tvFrequency);
         if (mid == null || box == null || number == null) return;
-        if (!(Integer.valueOf(res).equals(mid.getTag()))) {
-            mid.setTag(res);
-            if (res != 0) mid.setImageResource(res); else mid.setImageDrawable(null);
-        }
+        setLogo(mid, logo);
         int w = box.getWidth(), h = box.getHeight();
-        boolean show = res != 0 && w > 0 && h > 0;
+        boolean show = logo != null && w > 0 && h > 0;
         MainActivity.setVisibilityIfChanged(mid, show ? View.VISIBLE : View.GONE);
         float dp = mActivity.getResources().getDisplayMetrics().density;
         // Left half: the logo, above the signal / RDS row. Right half: the number.
@@ -184,7 +191,7 @@ public final class StereoPanel {
     private SongArt.Song mSong;
 
     /** Top-right box under the clock: artist and song from the station's text, then the cover. */
-    private void showSong(int freq, int stationLogo, int color) {
+    private void showSong(int freq, Object stationLogo, int color) {
         TextView tvArtist = mActivity.findViewById(R.id.tvPanelName);
         TextView tvTitle = mActivity.findViewById(R.id.tvPanelFreq);
         android.widget.ImageView art = mActivity.findViewById(R.id.ivPanelLogo);
@@ -230,22 +237,89 @@ public final class StereoPanel {
         }
         if (art != null) {
             String url = mSong != null ? mSong.artUrl : null;
-            String key = url != null ? "url:" + url : "res:" + stationLogo;
-            if (!key.equals(art.getTag())) {
-                art.setTag(key);
-                if (url != null) {
+            if (url != null) {
+                String key = "url:" + url;
+                if (!key.equals(art.getTag())) {
+                    art.setTag(key);
                     com.bumptech.glide.RequestBuilder<android.graphics.drawable.Drawable> req =
                             com.bumptech.glide.Glide.with(art).load(url).dontAnimate();
-                    if (stationLogo != 0) req = req.error(stationLogo);
+                    if (stationLogo != null) req = req.error(com.bumptech.glide.Glide.with(art).load(glideModel(stationLogo)));
                     req.into(art);
-                } else {
-                    com.bumptech.glide.Glide.with(art).clear(art);
-                    if (stationLogo != 0) art.setImageResource(stationLogo); else art.setImageDrawable(null);
                 }
+            } else {
+                setLogo(art, stationLogo);
             }
-            MainActivity.setVisibilityIfChanged(art, (url != null || stationLogo != 0) ? View.VISIBLE : View.INVISIBLE);
+            MainActivity.setVisibilityIfChanged(art, (url != null || stationLogo != null) ? View.VISIBLE : View.INVISIBLE);
         }
     }
+
+    /** A built-in logo (Integer resource) or a logo file (String path) as Glide takes it. */
+    private static Object glideModel(Object logo) {
+        return logo instanceof String ? new java.io.File((String) logo) : logo;
+    }
+
+    /** Shows a station logo, loading it only when it changed (a file also when it was rewritten). */
+    private static void setLogo(android.widget.ImageView v, Object logo) {
+        String key = logo == null ? "none"
+                : logo instanceof String ? "file:" + logo + "@" + new java.io.File((String) logo).lastModified()
+                : "res:" + logo;
+        if (key.equals(v.getTag())) return;
+        v.setTag(key);
+        if (logo == null) {
+            com.bumptech.glide.Glide.with(v).clear(v);
+            v.setImageDrawable(null);
+        } else if (logo instanceof Integer) {
+            com.bumptech.glide.Glide.with(v).clear(v);
+            v.setImageResource((Integer) logo);
+        } else {
+            com.bumptech.glide.Glide.with(v).load(glideModel(logo)).dontAnimate()
+                    .signature(new com.bumptech.glide.signature.ObjectKey(key)).into(v);
+        }
+    }
+
+    // ---------------------------------------------------------------- station text log
+
+    private int mLogFreq;
+    private String mLogPs = "", mLogRt = "";
+
+    /**
+     * What each station sends, appended to rds_text_log.txt in the logo folder (kept under 300 KB),
+     * so a song that shows wrongly can be looked at later.
+     */
+    private void logRadioText(int freq) {
+        TextView psView = mActivity.findViewById(R.id.tvRdsName);
+        TextView rtView = mActivity.findViewById(R.id.tvRdsInfo);
+        String ps = psView != null ? psView.getText().toString() : "";
+        String rt = rtView != null ? rtView.getText().toString() : "";
+        if (freq == mLogFreq && ps.equals(mLogPs) && rt.equals(mLogRt)) return;
+        boolean newFreq = freq != mLogFreq;
+        mLogFreq = freq;
+        mLogPs = ps;
+        mLogRt = rt;
+        if (ps.isEmpty() && rt.isEmpty()) return;
+        if (mActivity.mRepository == null) return;
+        final String line = new java.text.SimpleDateFormat("MM-dd HH:mm:ss", java.util.Locale.US).format(new java.util.Date())
+                + "  " + String.format(java.util.Locale.US, "%.1f", freq / 1000.0)
+                + "  PS[" + ps + "]  RT[" + rt + "]" + (newFreq ? "  (tuned)" : "") + "\n";
+        final java.io.File dir = mActivity.mRepository.getPreferredLogoDir();
+        LOG_IO.execute(() -> {
+            try {
+                java.io.File f = new java.io.File(dir, "rds_text_log.txt");
+                if (f.length() > 300_000) {
+                    java.io.File old = new java.io.File(dir, "rds_text_log.old.txt");
+                    old.delete();
+                    f.renameTo(old);
+                }
+                try (java.io.FileWriter w = new java.io.FileWriter(f, true)) {
+                    w.write(line);
+                }
+            } catch (Exception ignored) {
+            }
+        });
+    }
+
+    private static final java.util.concurrent.ExecutorService LOG_IO =
+            java.util.concurrent.Executors.newSingleThreadExecutor();
 
     private int textColor() {
         ThemeManager tm = mActivity.mThemeManager;

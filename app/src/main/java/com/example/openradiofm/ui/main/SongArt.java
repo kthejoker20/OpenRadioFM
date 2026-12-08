@@ -67,7 +67,10 @@ final class SongArt {
      */
     static String[] split(String radioText, String stationName) {
         if (radioText == null) return null;
-        String t = radioText.replaceAll("\\s+", " ").trim();
+        // Hidden characters (seen on the car's screen as a wide gap), or several spaces, between
+        // two parts count as a separator.
+        String t = radioText.replaceAll("[\\p{Cntrl}\\u00A0\\u2000-\\u200B\\uFFFD]+", "  ").trim()
+                .replaceAll(" {2,}", " | ").replaceAll("\\s+", " ");
         // Prefixes and station tags around the song.
         t = t.replaceAll("(?i)^(now playing|now on air|on air|playing now|you'?re listening to|listening to|currently playing)\\s*[:\\-]?\\s*", "");
         t = t.replaceAll("(?i)\\s+(on|at)\\s+\\d{2,3}(\\.\\d)?\\b.*$", "");
@@ -93,7 +96,7 @@ final class SongArt {
     }
 
     private static int indexOfSeparator(String t) {
-        for (String sep : new String[]{" - ", " – ", " — ", " / ", " : "}) {
+        for (String sep : new String[]{" - ", " – ", " — ", " / ", " : ", " | "}) {
             int i = t.indexOf(sep);
             if (i > 0) return i;
         }
