@@ -65,9 +65,8 @@ public class MainLayoutController extends BaseLayoutController {
     public void updateFrequency(int freq, String ps, boolean isAm) {
         if (tvFrequency != null) {
             String text;
-            if (ps != null && !ps.isEmpty()) {
-                text = ps;
-            } else if (isAm) {
+            // Personal build: always the number; a scrolling station name here showed pieces ("Rock 94.").
+            if (isAm) {
                 text = String.valueOf(freq);
             } else {
                 text = String.format(java.util.Locale.US, "%.1f", freq / 1000.0);

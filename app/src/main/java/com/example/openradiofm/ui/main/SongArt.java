@@ -40,6 +40,9 @@ final class SongArt {
             this.title = title;
             this.artUrl = artUrl;
         }
+
+        /** Where the cover came from, for the log. */
+        String source = "";
     }
 
     interface Listener {
@@ -62,23 +65,46 @@ final class SongArt {
     // ------------------------------------------------------------------ parsing
 
     /**
-     * The two parts of a song in a radio text, as sent ({@code [first, second]}), or null when it
-     * does not look like a song (a slogan). Which part is the artist is settled by the lookup.
+     * A radio text still arriving: the stereo fills it in pieces, leaving a run of spaces (or
+     * stray control characters) where a piece hasn't come yet ("Motl          ome").
      */
-    static String[] split(String radioText, String stationName) {
-        if (radioText == null) return null;
-        // Hidden characters (seen on the car's screen as a wide gap), or several spaces, between
-        // two parts count as a separator.
-        String t = radioText.replaceAll("[\\p{Cntrl}\\u00A0\\u2000-\\u200B\\uFFFD]+", "  ").trim()
-                .replaceAll(" {2,}", " | ").replaceAll("\\s+", " ");
-        // Prefixes and station tags around the song.
+    static boolean incomplete(String radioText) {
+        if (radioText == null) return true;
+        String t = radioText.trim();
+        return t.isEmpty() || t.matches("(?s).*[\\p{Cntrl}\\uFFFD].*") || t.matches("(?s).*\\S {3,}\\S.*");
+    }
+
+    /**
+     * The text without what stations put around a song: "Now playing:", "on 95.7 …", "- 95.7 BIG FM",
+     * "on The HOG!" ([names]: the station's names, branding and call sign, any case).
+     */
+    static String clean(String radioText, String names) {
+        String t = radioText.replaceAll("\\s+", " ").trim();
         t = t.replaceAll("(?i)^(now playing|now on air|on air|playing now|you'?re listening to|listening to|currently playing)\\s*[:\\-]?\\s*", "");
         t = t.replaceAll("(?i)\\s+(on|at)\\s+\\d{2,3}(\\.\\d)?\\b.*$", "");
         t = t.replaceAll("(?i)\\s*[|\\-]\\s*\\d{2,3}\\.\\d\\b.*$", "");
-        if (stationName != null && stationName.trim().length() >= 3) {
-            t = t.replaceAll("(?i)\\s*[|\\-]?\\s*" + java.util.regex.Pattern.quote(stationName.trim()) + "\\s*$", "");
+        java.util.regex.Matcher on = java.util.regex.Pattern.compile("(?i)^(.+?)\\s+on\\s+(.{2,30})$").matcher(t);
+        if (on.matches() && named(on.group(2), names)) t = on.group(1);
+        return t.trim();
+    }
+
+    /** Every word of [tail] (ignoring "the") is one of the station's [names]. */
+    private static boolean named(String tail, String names) {
+        String n = " " + norm(names) + " ";
+        boolean any = false;
+        for (String w : norm(tail).split(" ")) {
+            if (w.isEmpty() || w.equals("the")) continue;
+            if (!n.contains(" " + w + " ")) return false;
+            any = true;
         }
-        t = t.trim();
+        return any;
+    }
+
+    /**
+     * The two parts of a song in a cleaned radio text, as sent ({@code [first, second]}), or null
+     * when there is no separator. Which part is the artist is settled by the lookup.
+     */
+    static String[] split(String t) {
         String[] parts = null;
         int dash = indexOfSeparator(t);
         if (dash > 0) {
@@ -89,10 +115,20 @@ final class SongArt {
             if (by.matches()) parts = new String[]{by.group(2), by.group(1)};
         }
         if (parts == null) return null;
-        parts[0] = clean(parts[0]);
-        parts[1] = clean(parts[1]);
+        parts[0] = trimQuotes(parts[0]);
+        parts[1] = trimQuotes(parts[1]);
         if (parts[0].length() < 2 || parts[1].length() < 2) return null;
         return parts;
+    }
+
+    /** Could be "Artist Title" with nothing between: a few words, no web address, question or phone number. */
+    static boolean couldBeSong(String t) {
+        if (t.length() < 5 || t.length() > 70) return false;
+        String l = t.toLowerCase(Locale.ROOT);
+        if (l.contains("http") || l.contains("www") || l.matches(".*\\.(com|net|org|fm)\\b.*") || t.contains("?")) return false;
+        if (t.replaceAll("[^0-9]", "").length() >= 4) return false;
+        int words = t.split(" ").length;
+        return words >= 2 && words <= 10;
     }
 
     private static int indexOfSeparator(String t) {
@@ -103,7 +139,7 @@ final class SongArt {
         return -1;
     }
 
-    private static String clean(String s) {
+    private static String trimQuotes(String s) {
         return s.replaceAll("^[\\s\"'“”]+|[\\s\"'“”.!]+$", "");
     }
 
@@ -123,27 +159,44 @@ final class SongArt {
 
     // ------------------------------------------------------------------ lookup
 
-    /** The song for a radio text, from the cache, or looked up once; the listener runs on the main thread. */
-    static void lookup(String radioText, String stationName, Listener listener) {
-        final String[] parts = split(radioText, stationName);
-        if (parts == null) {
+    /** Lines for the station text log ("SONG …"); set by the panel. */
+    static volatile java.util.function.Consumer<String> sLog;
+
+    private static void log(String line) {
+        java.util.function.Consumer<String> l = sLog;
+        if (l != null) l.accept(line);
+        Log.i(TAG, line);
+    }
+
+    /**
+     * The song a complete radio text names, from the cache or looked up once; the listener runs on
+     * the main thread, with null when the text is not a song (an ad, a slogan) or nothing matched.
+     * [names]: the station's names, branding and call sign, to drop "on The HOG!".
+     */
+    static void lookup(String radioText, String names, Listener listener) {
+        final String t = clean(radioText, names);
+        final String[] parts = split(t);
+        if (parts == null && !couldBeSong(t)) {
             listener.onSong(radioText, null);
             return;
         }
-        final String key = norm(parts[0]) + "|" + norm(parts[1]);
+        final String key = parts != null ? norm(parts[0]) + "|" + norm(parts[1]) : "*" + norm(t);
         Song cached;
+        boolean known;
         synchronized (CACHE) {
+            known = CACHE.containsKey(key);
             cached = CACHE.get(key);
         }
-        if (cached != null) {
+        if (known) {
             listener.onSong(radioText, cached);
             return;
         }
-        // Until the cover arrives: the text as sent, first part as the artist.
-        listener.onSong(radioText, new Song(parts[0], parts[1], null));
         synchronized (CACHE) {
             Long failed = FAILED_AT.get(key);
-            if (failed != null && System.currentTimeMillis() - failed < RETRY_MS) return;
+            if (failed != null && System.currentTimeMillis() - failed < RETRY_MS) {
+                listener.onSong(radioText, null);
+                return;
+            }
             if (key.equals(sPending)) return;
             sPending = key;
         }
@@ -151,23 +204,51 @@ final class SongArt {
             Song found = null;
             boolean networkError = false;
             try {
-                found = search(parts);
+                found = parts != null ? search(parts) : searchWhole(t);
             } catch (Exception e) {
                 networkError = true;
-                Log.i(TAG, "lookup failed (" + e.getClass().getSimpleName() + "): " + parts[0] + " / " + parts[1]);
+                log("SONG lookup failed (" + e.getClass().getSimpleName() + " " + e.getMessage() + "): " + t);
             }
-            final Song result = found != null ? found : new Song(parts[0], parts[1], null);
+            final Song result = found;
             synchronized (CACHE) {
                 sPending = null;
                 if (networkError) FAILED_AT.put(key, System.currentTimeMillis());
                 else CACHE.put(key, result);
             }
-            if (!networkError) Log.i(TAG, (found != null ? "found " : "no match ") + result.artist + " / " + result.title);
+            if (!networkError) log(found != null
+                    ? "SONG found " + found.artist + " / " + found.title + " (" + found.source + ") cover " + found.artUrl
+                    : "SONG no match: " + t);
             synchronized (SongArt.class) {
                 if (sMain == null) sMain = new Handler(Looper.getMainLooper());
             }
             sMain.post(() -> listener.onSong(radioText, result));
         });
+    }
+
+    /**
+     * A text with no separator ("Motley Crue Home Sweet Home"): searched whole, and a result counts
+     * only when its artist and title are both in the text and make up most of it.
+     */
+    private static Song searchWhole(String t) throws Exception {
+        JSONArray data = query(t);
+        if (data == null) return null;
+        String text = norm(t);
+        int letters = text.replace(" ", "").length();
+        for (int i = 0; i < data.length(); i++) {
+            JSONObject tr = data.optJSONObject(i);
+            if (tr == null) continue;
+            String artist = tr.optJSONObject("artist") != null ? tr.optJSONObject("artist").optString("name") : "";
+            String title = tr.optString("title_short", tr.optString("title"));
+            String a = norm(artist), ti = norm(title);
+            if (a.isEmpty() || ti.isEmpty()) continue;
+            if (!(" " + text + " ").contains(" " + a + " ") || !(" " + text + " ").contains(" " + ti + " ")) continue;
+            if ((a + ti).replace(" ", "").length() < letters * 0.7) continue;
+            JSONObject album = tr.optJSONObject("album");
+            Song s = new Song(artist, title, album != null ? album.optString("cover_big", null) : null);
+            s.source = "whole line";
+            return s;
+        }
+        return null;
     }
 
     private static Song search(String[] parts) throws Exception {
@@ -182,8 +263,10 @@ final class SongArt {
             for (int j = 0; j < a.length(); j++) {
                 JSONObject o = a.getJSONObject(j);
                 if (same(o.optString("name"), artist)) {
-                    String pic = o.optString("picture_xl", null);
-                    return new Song(o.optString("name"), title, pic);
+                    String pic = o.optString("picture_big", null);
+                    Song s = new Song(o.optString("name"), title, pic);
+                    s.source = "artist photo";
+                    return s;
                 }
             }
         }
@@ -200,8 +283,10 @@ final class SongArt {
             for (int a = 0; a < 2; a++) {
                 if (same(artist, parts[a]) && same(title, parts[1 - a])) {
                     JSONObject album = t.optJSONObject("album");
-                    String cover = album != null ? album.optString("cover_xl", null) : null;
-                    return new Song(artist, title, cover);
+                    String cover = album != null ? album.optString("cover_big", null) : null;
+                    Song s = new Song(artist, title, cover);
+                    s.source = "artist and title";
+                    return s;
                 }
             }
         }

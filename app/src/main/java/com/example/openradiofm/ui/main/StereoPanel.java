@@ -77,6 +77,7 @@ public final class StereoPanel {
         if (mRunning) return;
         mRunning = true;
         OutsideTemp.listen(mActivity);
+        SongArt.sLog = this::logLine;
         mLightsOn = null; // apply the current state once on every return to the screen
         if (hasLevelKeys()) {
             separateEqualLevels();
@@ -187,8 +188,23 @@ public final class StereoPanel {
     }
 
     private int mSongFreq;
+    /** The text the box shows (looked up once it was complete), and the song it named, if any. */
     private String mSongText = "";
     private SongArt.Song mSong;
+    private String mPending = "";
+    private long mPendingSince;
+    private String mPsLine = "";
+    private long mRtAt;
+    private final PsScroll mScroll = new PsScroll();
+    /** How long a text must stay the same before it is looked up. */
+    private static final long STABLE_MS = 3_000;
+
+    /** The branding and call signs of the stations on [freq] near here, for dropping "on The HOG!". */
+    private String stationNames(int freq) {
+        StringBuilder b = new StringBuilder();
+        for (OnlineLogos.Candidate c : OnlineLogos.candidates(mActivity, freq)) b.append(c.brand).append(' ').append(c.call).append(' ');
+        return b.toString();
+    }
 
     /** Top-right box under the clock: artist and song from the station's text, then the cover. */
     private void showSong(int freq, Object stationLogo, int color) {
@@ -197,25 +213,49 @@ public final class StereoPanel {
         android.widget.ImageView art = mActivity.findViewById(R.id.ivPanelLogo);
         TextView rt = mActivity.findViewById(R.id.tvRdsInfo);
         TextView ps = mActivity.findViewById(R.id.tvRdsName);
-        String text = rt != null && rt.getText() != null ? rt.getText().toString().trim() : "";
+        String rtNow = rt != null && rt.getText() != null ? rt.getText().toString().trim() : "";
+        String psNow = ps != null && ps.getText() != null ? ps.getText().toString() : "";
+        long now = android.os.SystemClock.elapsedRealtime();
         if (freq != mSongFreq) {
             mSongFreq = freq;
             mSongText = "";
             mSong = null;
+            mPending = "";
+            mPsLine = "";
+            mRtAt = 0;
+            mScroll.reset();
         }
-        if (!text.equals(mSongText)) {
-            mSongText = text;
+        // Stations that scroll the song through the station name: put it back together.
+        String line = mScroll.feed(psNow, now);
+        if (line != null) mPsLine = line;
+        // The radio text when the station sends one, else the reassembled station name.
+        String candidate;
+        if (!rtNow.isEmpty()) {
+            mRtAt = now;
+            candidate = rtNow;
+        } else {
+            candidate = (mRtAt == 0 || now - mRtAt > 15_000) ? mPsLine : mSongText;
+        }
+        // The stereo fills the text in pieces over a few seconds: look it up only once it has stayed
+        // the same for a while and has no holes left.
+        if (!candidate.equals(mPending)) {
+            mPending = candidate;
+            mPendingSince = now;
+        }
+        if (!candidate.isEmpty() && !candidate.equals(mSongText) && now - mPendingSince >= STABLE_MS
+                && !SongArt.incomplete(candidate)) {
+            mSongText = candidate;
             mSong = null;
-            if (!text.isEmpty()) {
-                final int forFreq = freq;
-                SongArt.lookup(text, ps != null ? ps.getText().toString() : null, (forText, song) -> {
-                    if (forFreq == mSongFreq && forText.equals(mSongText)) {
-                        mSong = song;
-                        if (mRunning) refresh();
-                    }
-                });
-            }
+            final int forFreq = freq;
+            final String names = psNow + " " + mScroll.names() + " " + stationNames(freq);
+            SongArt.lookup(candidate, names, (forText, song) -> {
+                if (forFreq == mSongFreq && forText.equals(mSongText)) {
+                    mSong = song;
+                    if (mRunning) refresh();
+                }
+            });
         }
+        String text = mSongText;
 
         String artist, title;
         if (mSong != null) {
@@ -241,8 +281,28 @@ public final class StereoPanel {
                 String key = "url:" + url;
                 if (!key.equals(art.getTag())) {
                     art.setTag(key);
+                    final String forUrl = url;
                     com.bumptech.glide.RequestBuilder<android.graphics.drawable.Drawable> req =
-                            com.bumptech.glide.Glide.with(art).load(url).dontAnimate();
+                            com.bumptech.glide.Glide.with(art).load(url).dontAnimate()
+                                    .timeout(15_000) // over the phone's Bluetooth connection
+                                    .listener(new com.bumptech.glide.request.RequestListener<android.graphics.drawable.Drawable>() {
+                                        @Override
+                                        public boolean onLoadFailed(com.bumptech.glide.load.engine.GlideException e, Object model,
+                                                com.bumptech.glide.request.target.Target<android.graphics.drawable.Drawable> target, boolean first) {
+                                            StringBuilder why = new StringBuilder(String.valueOf(e != null ? e.getMessage() : "unknown"));
+                                            if (e != null) for (Throwable c : e.getRootCauses()) why.append(" | ").append(c);
+                                            logLine("COVER failed " + forUrl + ": " + why);
+                                            return false;
+                                        }
+
+                                        @Override
+                                        public boolean onResourceReady(android.graphics.drawable.Drawable r, Object model,
+                                                com.bumptech.glide.request.target.Target<android.graphics.drawable.Drawable> target,
+                                                com.bumptech.glide.load.DataSource source, boolean first) {
+                                            logLine("COVER shown " + forUrl + " (" + source + ")");
+                                            return false;
+                                        }
+                                    });
                     if (stationLogo != null) req = req.error(com.bumptech.glide.Glide.with(art).load(glideModel(stationLogo)));
                     req.into(art);
                 }
@@ -298,9 +358,15 @@ public final class StereoPanel {
         mLogRt = rt;
         if (ps.isEmpty() && rt.isEmpty()) return;
         if (mActivity.mRepository == null) return;
+        logLine(String.format(java.util.Locale.US, "%.1f", freq / 1000.0)
+                + "  PS[" + ps + "]  RT[" + rt + "]" + (newFreq ? "  (tuned)" : ""));
+    }
+
+    /** One timestamped line in rds_text_log.txt. */
+    private void logLine(String text) {
+        if (mActivity.mRepository == null) return;
         final String line = new java.text.SimpleDateFormat("MM-dd HH:mm:ss", java.util.Locale.US).format(new java.util.Date())
-                + "  " + String.format(java.util.Locale.US, "%.1f", freq / 1000.0)
-                + "  PS[" + ps + "]  RT[" + rt + "]" + (newFreq ? "  (tuned)" : "") + "\n";
+                + "  " + text + "\n";
         final java.io.File dir = mActivity.mRepository.getPreferredLogoDir();
         LOG_IO.execute(() -> {
             try {

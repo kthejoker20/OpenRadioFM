@@ -2406,8 +2406,7 @@ public class MainActivity extends AppCompatActivity implements RadioUiHost {
         // ... (Mantengo la lógica por si el mUiController fuera nulo accidentalmente)
         // Pero idealmente esta lógica se mueva a cada controlador
         String freqStr = (mCurrentBand >= 3) ? String.valueOf(freq) : String.format(java.util.Locale.US, "%.1f", freq / 1000.0);
-        if (rdsName != null && !rdsName.isEmpty()) setTextIfChanged(tvFrequency, rdsName);
-        else setTextIfChanged(tvFrequency, freqStr);
+        setTextIfChanged(tvFrequency, freqStr); // personal build: always the number, never the station name
     }
 
 
