@@ -94,6 +94,13 @@ public class RadioMediaService extends MediaBrowserServiceCompat {
     public static final String ACTION_WIDGET_SEEK_UP = "com.example.openradiofm.action.WIDGET_SEEK_UP";
     /** Widget escritorio: mute/unmute (play/pause). */
     public static final String ACTION_WIDGET_TOGGLE_MUTE = "com.example.openradiofm.action.WIDGET_TOGGLE_MUTE";
+
+    /**
+     * Personal build: now-playing broadcast so CarLink's floating panel can show the station,
+     * song, cover and signal while CarPlay / Android Auto is projecting. Plain broadcast (no
+     * package) so a dynamic receiver in CarLink can catch it; the cover is a Deezer URL string.
+     */
+    public static final String ACTION_NOW_PLAYING = "com.example.openradiofm.NOW_PLAYING";
     /**
      * MT8163: al pasar de streaming online a FM, SourceService puede force-stop si nuestra
      * sesión sigue como “reproductor activo” y el mux entrega audio a com.hcn.autoradio.
@@ -133,6 +140,16 @@ public class RadioMediaService extends MediaBrowserServiceCompat {
     private PlaybackManager mPlaybackManager;
     private RadioSessionController mSessionController;
     private boolean mIsPlaying = false;
+
+    // Personal build: last now-playing snapshot, broadcast to CarLink's floating panel.
+    private volatile int mNpFreqKhz = 0;
+    private volatile String mNpStation = "";
+    private volatile String mNpRt = "";
+    private volatile String mNpArtist = null;
+    private volatile String mNpSong = null;
+    private volatile String mNpCoverUrl = null;
+    private volatile int mNpSignalBars = 0;
+    private volatile String mNpLookedUpRt = null;
 
     // Preferencias y datos para nombres/presets (sin depender del repositorio/UI)
     private android.content.SharedPreferences mPresetPrefs; // "RadioPresets"
@@ -922,6 +939,11 @@ public class RadioMediaService extends MediaBrowserServiceCompat {
                     if (mSessionController != null) {
                         mSessionController.onSignalUpdate(rssi, snr);
                     }
+                    int bars = signalBars(rssi);
+                    if (bars != mNpSignalBars) {
+                        mNpSignalBars = bars;
+                        emitNowPlaying();
+                    }
                 }
 
                 @Override
@@ -1488,6 +1510,74 @@ public class RadioMediaService extends MediaBrowserServiceCompat {
         long position = PlaybackStateCompat.PLAYBACK_POSITION_UNKNOWN;
         mStateBuilder.setState(state, position, playing ? 1.0f : 0.0f);
         mMediaSession.setPlaybackState(mStateBuilder.build());
+        emitNowPlaying(); // personal build: keep CarLink's play/pause in step
+    }
+
+    /**
+     * Personal build: broadcast the current station/song/cover/signal for CarLink's floating panel.
+     * Cheap and null-safe; called whenever any of those change.
+     */
+    private void emitNowPlaying() {
+        try {
+            Intent i = new Intent(ACTION_NOW_PLAYING);
+            i.putExtra("freq", formatFrequency(mNpFreqKhz));
+            i.putExtra("freq_khz", mNpFreqKhz);
+            i.putExtra("band", mNpFreqKhz > 0 && mNpFreqKhz < 30000 ? "AM" : "FM");
+            i.putExtra("station", mNpStation == null ? "" : mNpStation);
+            i.putExtra("rt", mNpRt == null ? "" : mNpRt);
+            i.putExtra("artist", mNpArtist == null ? "" : mNpArtist);
+            i.putExtra("song", mNpSong == null ? "" : mNpSong);
+            i.putExtra("cover", mNpCoverUrl == null ? "" : mNpCoverUrl);
+            i.putExtra("signal", mNpSignalBars);
+            i.putExtra("playing", mIsPlaying);
+            i.setFlags(Intent.FLAG_INCLUDE_STOPPED_PACKAGES);
+            sendBroadcast(i);
+        } catch (Exception e) {
+            Log.w(TAG, "emitNowPlaying() failed", e);
+        }
+    }
+
+    /** 0-5 signal bars from the engine's RSSI, best-effort across tuners. */
+    private static int signalBars(int rssi) {
+        // RSSI scales vary by chip; clamp a rough dBµV-ish range to 0..5.
+        if (rssi <= 0) return 0;
+        if (rssi >= 60) return 5;
+        return Math.max(0, Math.min(5, (rssi * 5) / 60));
+    }
+
+    /**
+     * Look up the song for the current radio text (same path the UI uses) and re-broadcast when it
+     * resolves. Clears the song when the text is not a song, so the panel falls back to the station.
+     */
+    private void maybeLookupSong(String rt, String station) {
+        final String text = rt == null ? "" : rt.trim();
+        if (text.isEmpty() || com.example.openradiofm.ui.main.SongArt.incomplete(text)) {
+            if (mNpArtist != null || mNpSong != null || mNpCoverUrl != null) {
+                mNpArtist = null; mNpSong = null; mNpCoverUrl = null;
+            }
+            mNpLookedUpRt = null;
+            return;
+        }
+        if (text.equals(mNpLookedUpRt)) return; // already resolving / resolved this text
+        mNpLookedUpRt = text;
+        final String names = station == null ? "" : station;
+        try {
+            com.example.openradiofm.ui.main.SongArt.lookup(text, names,
+                    (radioText, song) -> {
+                        // Ignore a stale result if the radio text has moved on.
+                        if (radioText == null || !radioText.trim().equals(mNpRt == null ? "" : mNpRt.trim())) return;
+                        if (song == null) {
+                            mNpArtist = null; mNpSong = null; mNpCoverUrl = null;
+                        } else {
+                            mNpArtist = song.artist;
+                            mNpSong = song.title;
+                            mNpCoverUrl = song.artUrl;
+                        }
+                        emitNowPlaying();
+                    });
+        } catch (Exception e) {
+            Log.w(TAG, "maybeLookupSong() failed", e);
+        }
     }
 
     private void updateMetadataFromPrefs(int freqKhz) {
@@ -1602,6 +1692,15 @@ public class RadioMediaService extends MediaBrowserServiceCompat {
                                 : "Radio FM",
                         logoFile,
                         mIsPlaying);
+            } catch (Exception ignored) {}
+
+            // Personal build: feed CarLink's floating panel.
+            try {
+                mNpFreqKhz = (live != null && live.freqKhz > 0) ? live.freqKhz : freqKhz;
+                mNpStation = (nameForLogo != null && !nameForLogo.trim().isEmpty()) ? nameForLogo.trim() : "";
+                mNpRt = (rt != null) ? rt.trim() : "";
+                maybeLookupSong(mNpRt, mNpStation);
+                emitNowPlaying();
             } catch (Exception ignored) {}
         } catch (Exception e) {
             Log.w(TAG, "updateMetadataFromPrefs() falló", e);

@@ -139,6 +139,15 @@
             android:name=".widget.RadioWidgetActionReceiver"
             android:exported="false" />
 
+        <!-- Personal build: CarLink's floating panel drives the radio while projecting. -->
+        <receiver
+            android:name=".receiver.RemoteControlReceiver"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="com.example.openradiofm.REMOTE_CONTROL" />
+            </intent-filter>
+        </receiver>
+
         <!-- HiHack: muchas ROM apagan accesibilidad al reiniciar; recordatorio al abrir la app -->
         <receiver
             android:name=".receiver.HihackBootReminderReceiver"

@@ -23,17 +23,17 @@ import java.util.concurrent.Executors;
  * Personal build: the song a station is playing, from its RDS radio text, and its cover from
  * Deezer's public search (no key). Only the two parts of the song text are sent.
  */
-final class SongArt {
+public final class SongArt {
     private static final String TAG = "SongArt";
     /** A lookup that failed for want of a network is tried again after this long. */
     private static final long RETRY_MS = 60_000;
 
     /** What is shown for one radio text. */
-    static final class Song {
-        final String artist;
-        final String title;
+    public static final class Song {
+        public final String artist;
+        public final String title;
         /** Album cover, or the artist's photo; null when nothing matched. */
-        final String artUrl;
+        public final String artUrl;
 
         Song(String artist, String title, String artUrl) {
             this.artist = artist;
@@ -45,7 +45,7 @@ final class SongArt {
         String source = "";
     }
 
-    interface Listener {
+    public interface Listener {
         void onSong(String radioText, Song song);
     }
 
@@ -68,7 +68,7 @@ final class SongArt {
      * A radio text still arriving: the stereo fills it in pieces, leaving a run of spaces (or
      * stray control characters) where a piece hasn't come yet ("Motl          ome").
      */
-    static boolean incomplete(String radioText) {
+    public static boolean incomplete(String radioText) {
         if (radioText == null) return true;
         String t = radioText.trim();
         return t.isEmpty() || t.matches("(?s).*[\\p{Cntrl}\\uFFFD].*") || t.matches("(?s).*\\S {3,}\\S.*");
@@ -173,7 +173,7 @@ final class SongArt {
      * the main thread, with null when the text is not a song (an ad, a slogan) or nothing matched.
      * [names]: the station's names, branding and call sign, to drop "on The HOG!".
      */
-    static void lookup(String radioText, String names, Listener listener) {
+    public static void lookup(String radioText, String names, Listener listener) {
         final String t = clean(radioText, names);
         final String[] parts = split(t);
         if (parts == null && !couldBeSong(t)) {
