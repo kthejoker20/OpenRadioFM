@@ -156,6 +156,17 @@ public class RadioMediaService extends MediaBrowserServiceCompat {
     private volatile String mNpCoverUrl = null;
     private volatile int mNpSignalBars = 0;
     private volatile String mNpLookedUpRt = null;
+    /** Personal build: the engine sends real signal levels (most do; the MT8163's HCN service never does). */
+    private volatile boolean mNpRealSignal = false;
+    /** Personal build: stereo lock as last reported (null: not reported on this frequency yet). */
+    private volatile Boolean mNpStereo = null;
+    /** Personal build: when this frequency's station name or text last arrived (elapsedRealtime). */
+    private volatile long mNpRdsAt = 0L;
+    /** Personal build: the radio text waiting to settle before its song is looked up. */
+    private String mNpSettlingRt = null;
+    /** The stereo sends radio text a few letters at a time: look a text up once it has not changed for this long. */
+    private static final long RT_SETTLE_MS = 4_000L;
+    private static final long RDS_FRESH_MS = 20_000L;
 
     // Preferencias y datos para nombres/presets (sin depender del repositorio/UI)
     private android.content.SharedPreferences mPresetPrefs; // "RadioPresets"
@@ -863,6 +874,9 @@ public class RadioMediaService extends MediaBrowserServiceCompat {
                     if (mSessionController != null) {
                         mSessionController.onFrequencyChanged(freqKhz);
                     }
+                    // Personal build: a new station's stereo and RDS are not known yet (signal estimate).
+                    mNpStereo = null;
+                    mNpRdsAt = 0L;
                     updateMetadataFromPrefs(freqKhz);
                     saveRecentFrequency(freqKhz);
                     updateHomeAppWidgetSync();
@@ -881,6 +895,8 @@ public class RadioMediaService extends MediaBrowserServiceCompat {
                     if (mSessionController != null) {
                         mSessionController.onStereoChanged(stereo);
                     }
+                    mNpStereo = stereo;
+                    emitNowPlaying();
                 }
 
                 @Override
@@ -891,6 +907,7 @@ public class RadioMediaService extends MediaBrowserServiceCompat {
                     if (mSessionController != null) {
                         mSessionController.onRdsName(name);
                     }
+                    if (name != null && !name.trim().isEmpty()) mNpRdsAt = android.os.SystemClock.elapsedRealtime();
                     updateMetadataFromPrefs(getLiveFreqKhzOrDefault(0));
                     updateHomeAppWidgetSync();
                 }
@@ -898,6 +915,7 @@ public class RadioMediaService extends MediaBrowserServiceCompat {
                 @Override
                 public void onRdsText(String text) {
                     persistRtForCurrentFreq(text);
+                    if (text != null && !text.trim().isEmpty()) mNpRdsAt = android.os.SystemClock.elapsedRealtime();
                     updateMetadataFromPrefs(getLiveFreqKhzOrDefault(0));
                     if (mSessionController != null) {
                         mSessionController.onRdsText(text);
@@ -953,6 +971,7 @@ public class RadioMediaService extends MediaBrowserServiceCompat {
                     if (mSessionController != null) {
                         mSessionController.onSignalUpdate(rssi, snr);
                     }
+                    mNpRealSignal = true;
                     int bars = signalBars(rssi);
                     if (bars != mNpSignalBars) {
                         mNpSignalBars = bars;
@@ -1544,7 +1563,7 @@ public class RadioMediaService extends MediaBrowserServiceCompat {
             i.putExtra("cover", mNpCoverUrl == null ? "" : mNpCoverUrl);
             byte[] logo = mNpLogoPng;
             if (logo != null) i.putExtra("logo", logo);
-            i.putExtra("signal", mNpSignalBars);
+            i.putExtra("signal", mNpRealSignal ? mNpSignalBars : estimatedSignalBars());
             i.putExtra("playing", mIsPlaying);
             putNowPlayingPresets(i);
             i.setFlags(Intent.FLAG_INCLUDE_STOPPED_PACKAGES);
@@ -1602,6 +1621,18 @@ public class RadioMediaService extends MediaBrowserServiceCompat {
     }
 
     /** 0-5 signal bars from the engine's RSSI, best-effort across tuners. */
+    /**
+     * Personal build: an engine with no signal reading (the MT8163's HCN service) gets bars from what
+     * it does report: stereo lock needs a decent signal, readable RDS a clean one. Stereo + RDS 5,
+     * stereo 4, mono + RDS 3, mono 2 (stereo not reported yet: RDS 4, else 2).
+     */
+    private int estimatedSignalBars() {
+        boolean rds = mNpRdsAt > 0 && android.os.SystemClock.elapsedRealtime() - mNpRdsAt < RDS_FRESH_MS;
+        Boolean stereo = mNpStereo;
+        if (stereo == null) return rds ? 4 : 2;
+        return stereo ? (rds ? 5 : 4) : (rds ? 3 : 2);
+    }
+
     private static int signalBars(int rssi) {
         // RSSI scales vary by chip; clamp a rough dBµV-ish range to 0..5.
         if (rssi <= 0) return 0;
@@ -1615,14 +1646,28 @@ public class RadioMediaService extends MediaBrowserServiceCompat {
      */
     private void maybeLookupSong(String rt, String station) {
         final String text = rt == null ? "" : rt.trim();
+        if (text.equals(mNpLookedUpRt)) return; // already resolving / resolved this text
+        if (text.equals(mNpSettlingRt)) return;  // already waiting for it to settle
+        // The stereo sends the text a few letters at a time, mixing the old song with the new: look it up
+        // only once it has stayed the same for RT_SETTLE_MS (the song shown meanwhile stays up).
+        mNpSettlingRt = text;
+        mMainHandler.postDelayed(() -> {
+            if (!text.equals(mNpSettlingRt)) return;
+            mNpSettlingRt = null;
+            if (!text.equals(mNpRt == null ? "" : mNpRt.trim())) return;
+            lookupSettledSong(text, station);
+        }, RT_SETTLE_MS);
+    }
+
+    private void lookupSettledSong(String text, String station) {
         if (text.isEmpty() || com.example.openradiofm.ui.main.SongArt.incomplete(text)) {
             if (mNpArtist != null || mNpSong != null || mNpCoverUrl != null) {
                 mNpArtist = null; mNpSong = null; mNpCoverUrl = null;
             }
             mNpLookedUpRt = null;
+            emitNowPlaying();
             return;
         }
-        if (text.equals(mNpLookedUpRt)) return; // already resolving / resolved this text
         mNpLookedUpRt = text;
         final String names = station == null ? "" : station;
         try {

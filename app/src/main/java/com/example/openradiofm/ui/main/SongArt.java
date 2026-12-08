@@ -262,7 +262,9 @@ public final class SongArt {
             if (a == null) continue;
             for (int j = 0; j < a.length(); j++) {
                 JSONObject o = a.getJSONObject(j);
-                if (same(o.optString("name"), artist)) {
+                // The whole part must be the artist's name: a loose match named "artists" after fragments of
+                // half-sent text ("Ingsha", "The FMs").
+                if (!norm(o.optString("name")).isEmpty() && norm(o.optString("name")).equals(norm(artist))) {
                     String pic = o.optString("picture_big", null);
                     Song s = new Song(o.optString("name"), title, pic);
                     s.source = "artist photo";
