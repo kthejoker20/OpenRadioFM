@@ -85,7 +85,46 @@ public final class SongArt {
         t = t.replaceAll("(?i)\\s*[|\\-]\\s*\\d{2,3}\\.\\d\\b.*$", "");
         java.util.regex.Matcher on = java.util.regex.Pattern.compile("(?i)^(.+?)\\s+on\\s+(.{2,30})$").matcher(t);
         if (on.matches() && named(on.group(2), names)) t = on.group(1);
+        // "Song by Artist on The HOG!": a short "on …" after a "by" names the station, whatever it is.
+        t = t.replaceAll("(?i)^(.+\\sby\\s.+?)\\s+on\\s+(the\\s+)?[\\w'&.]+(\\s+[\\w'&.]+)?!?$", "$1");
+        // A station's frequency tag at the end: "… 95 & 96-1 The Rock", "… 96-1 The Rock", "… 94.3 Jack FM".
+        t = t.replaceAll("(?i)\\s+\\d{2,3}([.\\-]\\d)?\\s*(&|and|/)\\s*\\d{2,3}([.\\-]\\d)?\\b.*$", "");
+        t = t.replaceAll("(?i)\\s+\\d{2,3}[.\\-]\\d\\b(\\s+[\\w'!&]+){0,3}\\s*$", "");
+        // …and at the start: "95.7 BIG FM - Song - Artist", "JACK FM - …" (the station's own name first).
+        java.util.regex.Matcher lead = java.util.regex.Pattern.compile("^(.{2,25}?)\\s+[-–—|:]\\s+(.+)$").matcher(t);
+        if (lead.matches() && (lead.group(1).matches("(?i)\\d{2,3}[.\\-]\\d\\b.*|.*\\b\\d{2,3}[.\\-]\\d") || named(lead.group(1), names))
+                && indexOfSeparator(lead.group(2)) > 0) {
+            t = lead.group(2);
+        }
         return t.trim();
+    }
+
+    /**
+     * Personal build: two texts run together (the stereo starts the next one over the last): a station
+     * frequency left inside it, or more than one song separator. Not a song yet; the clean one follows.
+     */
+    static boolean garbled(String cleaned) {
+        if (cleaned.matches("(?i).*\\b\\d{2,3}[.\\-]\\d\\b.*")) return true;
+        int first = indexOfSeparator(cleaned);
+        return first > 0 && indexOfSeparator(cleaned.substring(first + 2)) > 0;
+    }
+
+    /**
+     * Personal build: an ad or promo, not a song: a web address, a phone number, or the words ads use.
+     * Only used to keep such a text off CarLink's bar when no song matched it.
+     */
+    public static boolean adLike(String radioText) {
+        if (radioText == null) return false;
+        String l = " " + radioText.toLowerCase(Locale.ROOT).replaceAll("\\s+", " ") + " ";
+        if (l.contains("http") || l.contains("www") || l.matches(".*\\.(com|net|org|fm)\\b.*")) return true;
+        if (radioText.replaceAll("[^0-9]", "").length() >= 7) return true;
+        return l.matches(".*\\b(injured|injury|attorneys?|lawyers?|law firm|law|visit|download|call now|call today|"
+                + "sale|discount|sponsored|presented by|weekdays|mornings|tickets|win|enter to)\\b.*");
+    }
+
+    /** Personal build: the text, once cleaned, reads as "Song - Artist" or "Song by Artist" (matched or not). */
+    public static boolean songShaped(String radioText, String names) {
+        return radioText != null && split(clean(radioText, names)) != null;
     }
 
     /** Every word of [tail] (ignoring "the") is one of the station's [names]. */
@@ -175,8 +214,8 @@ public final class SongArt {
      */
     public static void lookup(String radioText, String names, Listener listener) {
         final String t = clean(radioText, names);
-        final String[] parts = split(t);
-        if (parts == null && !couldBeSong(t)) {
+        final String[] parts = garbled(t) ? null : split(t);
+        if (parts == null && (garbled(t) || !couldBeSong(t))) {
             listener.onSong(radioText, null);
             return;
         }

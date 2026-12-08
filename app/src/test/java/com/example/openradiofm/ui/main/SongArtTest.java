@@ -89,4 +89,38 @@ public class SongArtTest {
         assertEquals("Motley Crue Sweet Home", line);
         assertTrue(s.names().contains("The HOG!"));
     }
+
+    /** Lines from rds_text_log 2026-12-08. */
+    @Test
+    public void stationTagsComeOffAnySong() {
+        // 96.1: a frequency tag after every song, whatever the station's table name is.
+        song("POISON - EVERY ROSE HAS ITS THORN 95 & 96-1 The Rock", "Lake 96.1 WLKG 96.1 96-1", "POISON", "EVERY ROSE HAS ITS THORN");
+        song("AUTUMN KINGS - GONE, GONE, GONE 95 & 96-1 The Rock", "", "AUTUMN KINGS", "GONE, GONE, GONE");
+        song("Godsmack - Awake 96-1 The Rock", "", "Godsmack", "Awake");
+        // 102.9: "Song by Artist on <station>", any station name.
+        song("Rock Of Ages by Def Leppard on The HOG!", "", "Def Leppard", "Rock Of Ages");
+        song("Little Things by Bush on The Pig", "", "Bush", "Little Things");
+        // 95.7: the station first.
+        song("95.7 BIG FM - Welcome To The Jungle - Guns N' Roses", "", "Welcome To The Jungle", "Guns N' Roses");
+        song("JACK FM - She Drives Me Crazy - FINE YOUNG CANNIBALS", "94.3 Jack FM WYDR", "She Drives Me Crazy", "FINE YOUNG CANNIBALS");
+        // A real title with a number stays whole.
+        song("Bryan Adams - Summer Of 69", "", "Bryan Adams", "Summer Of 69");
+    }
+
+    @Test
+    public void textsRunTogetherAreNotSongs() {
+        assertTrue(SongArt.garbled(SongArt.clean("94.3 Jackes You Happ WhaSHERYL CROW", "")));
+        assertTrue(SongArt.garbled(SongArt.clean("Do Y FM s Over - SUG We RCHE - X", "")));
+        assertFalse(SongArt.garbled(SongArt.clean("She Drives Me Crazy - FINE YOUNG CANNIBALS", "")));
+    }
+
+    @Test
+    public void adsAreRecognized() {
+        assertTrue(SongArt.adLike("One Call...That's All! by Injured? Gruber Law on The HOG!"));
+        assertTrue(SongArt.adLike("NicoletLaw.com  Injured? Get Nicolet! - 95.7 BIG FM"));
+        assertTrue(SongArt.adLike("Visit 961therock"));
+        assertTrue(SongArt.adLike("Call 920-555-1234"));
+        assertFalse(SongArt.adLike("Rock Of Ages by Def Leppard on The HOG!"));
+        assertFalse(SongArt.adLike("POISON - EVERY ROSE HAS ITS THORN 95 & 96-1 The Rock"));
+    }
 }

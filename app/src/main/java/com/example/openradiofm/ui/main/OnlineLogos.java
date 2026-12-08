@@ -167,6 +167,20 @@ public final class OnlineLogos {
         return r.matches("[\\d.]+") ? "" : r;
     }
 
+    /**
+     * Personal build: every name a frequency goes by: [heard] (its RDS name, the name shown), the
+     * table's brands and call signs for it, and the frequency itself ("96.1", "96-1").
+     */
+    public static String allNames(Context ctx, int khz, String heard) {
+        StringBuilder b = new StringBuilder(heard == null ? "" : heard);
+        if (khz > 0) {
+            for (Candidate c : candidates(ctx, khz)) b.append(' ').append(c.brand).append(' ').append(c.call.replaceAll("-(FM|LP|AM)$", ""));
+            String f = String.format(java.util.Locale.US, "%.1f", khz / 1000.0);
+            b.append(' ').append(f).append(' ').append(f.replace('.', '-'));
+        }
+        return b.toString();
+    }
+
     /** The table station whose branding or call sign matches what was heard, or null (no nearest fallback). */
     static Candidate matched(List<Candidate> list, String ps, String rt) {
         String heard = SongArt.norm((ps == null ? "" : ps) + " " + (rt == null ? "" : rt));

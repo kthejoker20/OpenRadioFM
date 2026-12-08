@@ -156,6 +156,10 @@ public class RadioMediaService extends MediaBrowserServiceCompat {
     private volatile String mNpCoverUrl = null;
     private volatile int mNpSignalBars = 0;
     private volatile String mNpLookedUpRt = null;
+    /** Personal build: the radio text was an ad or an unmatched song line: not sent to CarLink. */
+    private volatile boolean mNpRtHidden = false;
+    /** Personal build: the RDS name last heard, for [OnlineLogos.allNames]. */
+    private volatile String mNpPs = null;
     /** Personal build: the running service, so CarLink can ask for now-playing without starting the radio. */
     private static volatile RadioMediaService sInstance;
 
@@ -1566,7 +1570,7 @@ public class RadioMediaService extends MediaBrowserServiceCompat {
             i.putExtra("freq_khz", mNpFreqKhz);
             i.putExtra("band", mNpFreqKhz > 0 && mNpFreqKhz < 30000 ? "AM" : "FM");
             i.putExtra("station", mNpStation == null ? "" : mNpStation);
-            i.putExtra("rt", mNpRt == null ? "" : mNpRt);
+            i.putExtra("rt", mNpRt == null || mNpRtHidden ? "" : mNpRt);
             i.putExtra("artist", mNpArtist == null ? "" : mNpArtist);
             i.putExtra("song", mNpSong == null ? "" : mNpSong);
             i.putExtra("cover", mNpCoverUrl == null ? "" : mNpCoverUrl);
@@ -1669,6 +1673,7 @@ public class RadioMediaService extends MediaBrowserServiceCompat {
     }
 
     private void lookupSettledSong(String text, String station) {
+        mNpRtHidden = false;
         if (text.isEmpty() || com.example.openradiofm.ui.main.SongArt.incomplete(text)) {
             if (mNpArtist != null || mNpSong != null || mNpCoverUrl != null) {
                 mNpArtist = null; mNpSong = null; mNpCoverUrl = null;
@@ -1678,7 +1683,9 @@ public class RadioMediaService extends MediaBrowserServiceCompat {
             return;
         }
         mNpLookedUpRt = text;
-        final String names = station == null ? "" : station;
+        // Every name the station goes by, so its own tags ("on The HOG!", "95.7 BIG FM -") come off the text.
+        final String names = com.example.openradiofm.ui.main.OnlineLogos.allNames(this, mNpFreqKhz,
+                (station == null ? "" : station) + " " + (mNpPs == null ? "" : mNpPs));
         try {
             com.example.openradiofm.ui.main.SongArt.lookup(text, names,
                     (radioText, song) -> {
@@ -1686,6 +1693,10 @@ public class RadioMediaService extends MediaBrowserServiceCompat {
                         if (radioText == null || !radioText.trim().equals(mNpRt == null ? "" : mNpRt.trim())) return;
                         if (song == null) {
                             mNpArtist = null; mNpSong = null; mNpCoverUrl = null;
+                            // No song matched: an ad or a garbled song line stays off CarLink's bar
+                            // (the station shows instead); other text (a show's name) still shows.
+                            mNpRtHidden = com.example.openradiofm.ui.main.SongArt.adLike(radioText)
+                                    || com.example.openradiofm.ui.main.SongArt.songShaped(radioText, names);
                         } else {
                             mNpArtist = song.artist;
                             mNpSong = song.title;
@@ -1817,8 +1828,12 @@ public class RadioMediaService extends MediaBrowserServiceCompat {
                 mNpFreqKhz = (live != null && live.freqKhz > 0) ? live.freqKhz : freqKhz;
                 com.example.openradiofm.ui.main.OnlineLogos.noteHeard(this, mNpFreqKhz,
                         live != null ? live.rdsName : null, rt);
+                mNpPs = live != null ? live.rdsName : null;
                 mNpStation = stationNameForCarLink(mNpFreqKhz, nameForLogo);
-                mNpRt = (rt != null) ? rt.trim() : "";
+                String newRt = (rt != null) ? rt.trim() : "";
+                // A new text: an obvious ad stays off CarLink's bar at once; the rest waits for its lookup.
+                if (!newRt.equals(mNpRt)) mNpRtHidden = com.example.openradiofm.ui.main.SongArt.adLike(newRt);
+                mNpRt = newRt;
                 updateNowPlayingLogo(logoFile);
                 maybeLookupSong(mNpRt, mNpStation);
                 emitNowPlaying();
