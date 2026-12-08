@@ -1563,7 +1563,7 @@ public class RadioMediaService extends MediaBrowserServiceCompat {
         for (int slot = 0; slot < AppConstants.PRESETS_COUNT; slot++) {
             int freq = mPresetPrefs.getInt("P" + (slot + 1) + "_B" + band, 0);
             if (freq <= 0) continue;
-            String name = getStoredName(freq);
+            String name = stationNameForCarLink(freq, getStoredName(freq));
             freqs.add(freq);
             names.add(name == null || name.isEmpty() || name.matches("\\d+") ? "" : name.trim());
         }
@@ -1761,7 +1761,9 @@ public class RadioMediaService extends MediaBrowserServiceCompat {
             // Personal build: feed CarLink's floating panel.
             try {
                 mNpFreqKhz = (live != null && live.freqKhz > 0) ? live.freqKhz : freqKhz;
-                mNpStation = (nameForLogo != null && !nameForLogo.trim().isEmpty()) ? nameForLogo.trim() : "";
+                com.example.openradiofm.ui.main.OnlineLogos.noteHeard(this, mNpFreqKhz,
+                        live != null ? live.rdsName : null, rt);
+                mNpStation = stationNameForCarLink(mNpFreqKhz, nameForLogo);
                 mNpRt = (rt != null) ? rt.trim() : "";
                 updateNowPlayingLogo(logoFile);
                 maybeLookupSong(mNpRt, mNpStation);
@@ -2758,6 +2760,17 @@ public class RadioMediaService extends MediaBrowserServiceCompat {
             ));
         }
         return items;
+    }
+
+    /**
+     * Personal build: the station's name for CarLink: the driver's own name for it, else the bundled
+     * table's once the station confirmed it ("Jack FM"), else the RDS name unless the station puts song
+     * words there (then none: CarLink shows the frequency).
+     */
+    private String stationNameForCarLink(int freqKhz, @Nullable String rdsName) {
+        String custom = mStationNamePrefs == null ? null : mStationNamePrefs.getString("CUSTOM_" + freqKhz, null);
+        if (custom != null && !custom.trim().isEmpty()) return custom.trim();
+        return com.example.openradiofm.ui.main.OnlineLogos.stationName(this, freqKhz, rdsName);
     }
 
     private String getStoredName(int freqKhz) {

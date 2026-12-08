@@ -35,7 +35,7 @@ import java.util.concurrent.Executors;
  * station boxes find it, and is never fetched again. Only the station's page name is sent, and
  * the station's website is opened when its page has no logo.
  */
-final class OnlineLogos {
+public final class OnlineLogos {
     private static final String TAG = "OnlineLogos";
     private static final String PREFS = "StereoExtras";
     /** Raised when the lookup gets better, so stations that got no logo before are tried again. */
@@ -123,6 +123,76 @@ final class OnlineLogos {
                 if (fSaved) done.onLogoSaved(khz);
             });
         });
+    }
+
+    /** Personal build: distinct RDS names heard per frequency this run (a station sending song words shows many). */
+    private static final java.util.Map<Integer, java.util.Set<String>> HEARD_PS = new java.util.HashMap<>();
+    /** This many different names on one frequency and its RDS name is song words, not the station's. */
+    private static final int DYNAMIC_PS_NAMES = 4;
+
+    /**
+     * Personal build: notes what a station sends. A table station whose branding or call sign shows up
+     * in its name or text is remembered as confirmed; a frequency whose RDS name keeps changing
+     * (WYDR's "ROSES", "DAIGLE"…) is remembered as sending song words.
+     */
+    public static void noteHeard(Context ctx, int khz, String ps, String rt) {
+        if (khz <= 0) return;
+        SharedPreferences prefs = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
+        String p = ps == null ? "" : ps.trim();
+        if (!p.isEmpty() && !prefs.getBoolean("dyn_ps_" + khz, false)) {
+            java.util.Set<String> seen = HEARD_PS.get(khz);
+            if (seen == null) HEARD_PS.put(khz, seen = new java.util.HashSet<>());
+            if (seen.size() < 16) seen.add(p.toUpperCase(java.util.Locale.ROOT));
+            if (seen.size() >= DYNAMIC_PS_NAMES) prefs.edit().putBoolean("dyn_ps_" + khz, true).apply();
+        }
+        if (prefs.getString("brand_ok_" + khz, null) == null) {
+            Candidate c = matched(candidates(ctx, khz), ps, rt);
+            if (c != null) prefs.edit().putString("brand_ok_" + khz, c.call).apply();
+        }
+    }
+
+    /**
+     * Personal build: the station's name for CarLink: its table branding once the station has
+     * confirmed it ("Jack FM"), else [rdsName] unless that frequency sends song words, else "".
+     */
+    public static String stationName(Context ctx, int khz, String rdsName) {
+        if (khz <= 0) return "";
+        SharedPreferences prefs = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
+        String call = prefs.getString("brand_ok_" + khz, null);
+        if (call != null) {
+            for (Candidate c : candidates(ctx, khz)) if (call.equals(c.call)) return cleanBrand(c.brand, c.call, khz);
+        }
+        if (prefs.getBoolean("dyn_ps_" + khz, false)) return "";
+        String r = rdsName == null ? "" : rdsName.trim();
+        return r.matches("[\\d.]+") ? "" : r;
+    }
+
+    /** The table station whose branding or call sign matches what was heard, or null (no nearest fallback). */
+    static Candidate matched(List<Candidate> list, String ps, String rt) {
+        String heard = SongArt.norm((ps == null ? "" : ps) + " " + (rt == null ? "" : rt));
+        if (heard.trim().isEmpty()) return null;
+        Candidate best = null;
+        int bestScore = 0;
+        for (Candidate c : list) {
+            int score = 0;
+            for (String w : SongArt.norm(c.brand + " " + c.call.replaceAll("-(FM|LP|AM)$", "")).split(" ")) {
+                if (w.length() >= 3 && !w.matches("\\d+") && !w.equals("the") && (" " + heard + " ").contains(" " + w + " ")) score++;
+            }
+            if (score > bestScore) {
+                bestScore = score;
+                best = c;
+            }
+        }
+        return best;
+    }
+
+    /** "94.3 Jack FM" → "Jack FM", "Jammin' 98.3" → "Jammin'"; no brand → the call sign without "-FM". */
+    static String cleanBrand(String brand, String call, int khz) {
+        String freq = String.format(java.util.Locale.US, "%.1f", khz / 1000.0);
+        String b = brand == null ? "" : brand.replace(freq, " ").replaceAll("\\s+", " ").trim();
+        b = b.replaceAll("^[^\\p{Alnum}']+|[^\\p{Alnum}'!]+$", "");
+        if (!b.isEmpty()) return b;
+        return call == null ? "" : call.replaceAll("-(FM|LP|AM)$", "");
     }
 
     /** The call sign a logo was fetched for, or null. */
