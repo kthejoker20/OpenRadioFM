@@ -144,6 +144,9 @@ public class RadioMediaService extends MediaBrowserServiceCompat {
     // Personal build: last now-playing snapshot, broadcast to CarLink's floating panel.
     private volatile int mNpFreqKhz = 0;
     private volatile String mNpStation = "";
+    /** The station's logo as a small PNG for CarLink (shown between songs); re-encoded only when the file changes. */
+    private volatile byte[] mNpLogoPng = null;
+    private String mNpLogoKey = null;
     private volatile String mNpRt = "";
     private volatile String mNpArtist = null;
     private volatile String mNpSong = null;
@@ -1528,6 +1531,8 @@ public class RadioMediaService extends MediaBrowserServiceCompat {
             i.putExtra("artist", mNpArtist == null ? "" : mNpArtist);
             i.putExtra("song", mNpSong == null ? "" : mNpSong);
             i.putExtra("cover", mNpCoverUrl == null ? "" : mNpCoverUrl);
+            byte[] logo = mNpLogoPng;
+            if (logo != null) i.putExtra("logo", logo);
             i.putExtra("signal", mNpSignalBars);
             i.putExtra("playing", mIsPlaying);
             i.setFlags(Intent.FLAG_INCLUDE_STOPPED_PACKAGES);
@@ -1535,6 +1540,34 @@ public class RadioMediaService extends MediaBrowserServiceCompat {
         } catch (Exception e) {
             Log.w(TAG, "emitNowPlaying() failed", e);
         }
+    }
+
+    /** Personal build: the station's logo for CarLink, scaled to at most 160 px; null when the station has none. */
+    private void updateNowPlayingLogo(@Nullable java.io.File logoFile) {
+        String key = (logoFile != null && logoFile.isFile())
+                ? logoFile.getAbsolutePath() + ":" + logoFile.lastModified() : null;
+        if (key == null ? mNpLogoKey == null : key.equals(mNpLogoKey)) return;
+        mNpLogoKey = key;
+        byte[] png = null;
+        if (key != null) {
+            try {
+                Bitmap b = BitmapFactory.decodeFile(logoFile.getAbsolutePath());
+                if (b != null) {
+                    int max = Math.max(b.getWidth(), b.getHeight());
+                    if (max > 160) {
+                        float f = 160f / max;
+                        b = Bitmap.createScaledBitmap(b, Math.max(1, Math.round(b.getWidth() * f)),
+                                Math.max(1, Math.round(b.getHeight() * f)), true);
+                    }
+                    java.io.ByteArrayOutputStream out = new java.io.ByteArrayOutputStream();
+                    b.compress(Bitmap.CompressFormat.PNG, 100, out);
+                    png = out.toByteArray();
+                }
+            } catch (Exception e) {
+                Log.w(TAG, "now-playing logo failed", e);
+            }
+        }
+        mNpLogoPng = png;
     }
 
     /** 0-5 signal bars from the engine's RSSI, best-effort across tuners. */
@@ -1699,6 +1732,7 @@ public class RadioMediaService extends MediaBrowserServiceCompat {
                 mNpFreqKhz = (live != null && live.freqKhz > 0) ? live.freqKhz : freqKhz;
                 mNpStation = (nameForLogo != null && !nameForLogo.trim().isEmpty()) ? nameForLogo.trim() : "";
                 mNpRt = (rt != null) ? rt.trim() : "";
+                updateNowPlayingLogo(logoFile);
                 maybeLookupSong(mNpRt, mNpStation);
                 emitNowPlaying();
             } catch (Exception ignored) {}
