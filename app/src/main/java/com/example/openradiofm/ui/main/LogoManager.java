@@ -414,6 +414,11 @@ public class LogoManager {
     private String mBgFailedUrl;
     private long mBgFailedAt;
 
+    /** The picture the background should show now: the song's cover, else the station's logo. */
+    private String wantedBgUrl() {
+        return mSongCoverUrl != null ? mSongCoverUrl : mStationBgUrl;
+    }
+
     private boolean darkSkin() {
         com.example.openradiofm.ui.theme.ThemeManager tm = mActivity.mThemeManager;
         com.example.openradiofm.ui.theme.ThemeManager.Skin skin = tm != null ? tm.getActiveSkin() : null;
@@ -467,7 +472,6 @@ public class LogoManager {
                         || ivDynamicBackground.getVisibility() != View.VISIBLE
                         || mDynamicBgTarget == null);
                 if (needsReload) {
-                    final int genAtStart = mActivity.mRdsLogoTransition.logoUiGeneration.get();
                     final String forUrl = logoUrl;
                     mLastDynamicBgUrl = logoUrl;
                     mBgLoading = true;
@@ -489,10 +493,16 @@ public class LogoManager {
                         public void onResourceReady(Drawable resource, Transition<? super Drawable> transition) {
                             mBgLoading = false;
                             if (mActivity.isFinishing() || mActivity.isDestroyed()) return;
-                            // A station change meanwhile: dropped; the next refresh asks again if still wanted.
-                            if (genAtStart != mActivity.mRdsLogoTransition.logoUiGeneration.get()) return;
+                            // Kept while it is still the picture wanted. (It used to be dropped whenever the screen's
+                            // logo counter moved during the download, which a cover off the internet nearly always
+                            // saw, so only the station's logo, read off the stereo at once, ever showed.)
+                            if (!forUrl.equals(wantedBgUrl())) {
+                                if (forUrl.startsWith("http")) SongArt.note("BACKGROUND dropped (no longer wanted) " + forUrl);
+                                return;
+                            }
                             ivDynamicBackground.setImageDrawable(resource);
                             mShownBgUrl = forUrl;
+                            if (forUrl.startsWith("http")) SongArt.note("BACKGROUND shown " + forUrl);
                         }
 
                         @Override
@@ -501,6 +511,7 @@ public class LogoManager {
                             mBgFailedUrl = forUrl;
                             mBgFailedAt = android.os.SystemClock.elapsedRealtime();
                             Log.w(TAG, "background picture failed: " + forUrl);
+                            if (forUrl.startsWith("http")) SongArt.note("BACKGROUND failed " + forUrl);
                         }
 
                         @Override
