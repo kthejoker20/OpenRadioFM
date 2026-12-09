@@ -991,7 +991,10 @@ public class MainActivity extends AppCompatActivity implements RadioUiHost {
                 Log.d(TAG, "Modo de funcionamiento detectado: " + mMode);
 
                 if (mMode == FmMode.FM_MT8163) {
-                    mRepository = new com.example.openradiofm.data.repository.RadioRepository(MainActivity.this, true);
+                    // Personal build: no root reading of the stock radio app's station names. This stereo
+                    // can't be rooted, so every station refresh started an "su" that was refused, for nothing;
+                    // the name comes from the live RDS and the saved names, as before.
+                    mRepository = new com.example.openradiofm.data.repository.RadioRepository(MainActivity.this, false);
                 } else {
                     mRepository = new com.example.openradiofm.data.repository.RadioRepository(MainActivity.this, false);
                 }
