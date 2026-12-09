@@ -1714,6 +1714,13 @@ public class RadioMediaService extends MediaBrowserServiceCompat {
                             mNpArtist = song.artist;
                             mNpSong = song.title;
                             mNpCoverUrl = song.artUrl;
+                            // Personal build: the Recent list (station as CarLink shows it: "96.1 The Rock").
+                            String freq = formatFrequency(mNpFreqKhz);
+                            String name = mNpStation == null ? "" : mNpStation.trim();
+                            String where = name.isEmpty() || name.replaceAll("[^0-9]", "").equals(freq.replaceAll("[^0-9]", ""))
+                                    ? freq : freq + " " + name;
+                            com.example.openradiofm.ui.main.SongHistory.add(RadioMediaService.this, song.artist, song.title,
+                                    where, song.artUrl);
                         }
                         emitNowPlaying();
                     });

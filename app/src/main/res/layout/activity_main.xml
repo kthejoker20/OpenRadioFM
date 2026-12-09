@@ -569,7 +569,7 @@
             android:layout_width="0dp"
             android:layout_height="90dp"
             android:layout_marginStart="2dp"
-            android:layout_marginEnd="8dp"
+            android:layout_marginEnd="2dp"
             android:layout_marginBottom="8dp"
             android:background="@drawable/bg_glass_card_premium"
             android:src="@drawable/radio_loc_n"
@@ -577,6 +577,24 @@
             android:padding="16dp"
             app:layout_constraintBottom_toBottomOf="parent"
             app:layout_constraintStart_toEndOf="@+id/boxAutoScan"
+            app:layout_constraintEnd_toStartOf="@+id/btnRecent"
+            app:layout_constraintHorizontal_weight="1"/>
+
+        <!-- Personal build: the last five songs the radio identified (SongHistory, StereoPanel). -->
+        <ImageButton
+            android:id="@+id/btnRecent"
+            android:layout_width="0dp"
+            android:layout_height="90dp"
+            android:layout_marginStart="2dp"
+            android:layout_marginEnd="8dp"
+            android:layout_marginBottom="8dp"
+            android:background="@drawable/bg_glass_card_premium"
+            android:src="@drawable/ic_recent_songs"
+            android:contentDescription="@string/recent_songs"
+            android:scaleType="fitCenter"
+            android:padding="20dp"
+            app:layout_constraintBottom_toBottomOf="parent"
+            app:layout_constraintStart_toEndOf="@+id/btnLocDx"
             app:layout_constraintEnd_toStartOf="@id/guideline_col2"
             app:layout_constraintHorizontal_weight="1"/>
 

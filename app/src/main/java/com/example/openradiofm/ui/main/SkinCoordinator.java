@@ -184,7 +184,7 @@ public class SkinCoordinator {
                 R.id.btnSeekUp, R.id.btnSeekDown,
                 R.id.btnFavPrev, R.id.btnFavNext,
                 R.id.btnBand, R.id.btnAutoScan,
-                R.id.btnLocDx, R.id.btnMute, R.id.btnSettings, R.id.btnGps,
+                R.id.btnLocDx, R.id.btnRecent, R.id.btnMute, R.id.btnSettings, R.id.btnGps,
                 R.id.btnExtra1, R.id.btnExtra2, R.id.btnPowerOff
         };
 

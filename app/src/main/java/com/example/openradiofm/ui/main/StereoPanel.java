@@ -78,6 +78,9 @@ public final class StereoPanel {
         mRunning = true;
         OutsideTemp.listen(mActivity);
         SongArt.sLog = this::logLine;
+        // Personal build: the Recent button (only in the layout that has it).
+        android.view.View recent = mActivity.findViewById(com.example.openradiofm.R.id.btnRecent);
+        if (recent != null) recent.setOnClickListener(v -> RecentSongsDialog.show(mActivity));
         mLightsOn = null; // apply the current state once on every return to the screen
         if (hasLevelKeys()) {
             separateEqualLevels();
