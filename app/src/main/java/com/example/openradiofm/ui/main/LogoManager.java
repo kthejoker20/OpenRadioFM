@@ -418,7 +418,8 @@ public class LogoManager {
 
     /** Personal build: the album cover of the song playing, or null to show the station's logo again. */
     public void setSongCover(String coverUrl) {
-        if (coverUrl == null ? mSongCoverUrl == null : coverUrl.equals(mSongCoverUrl)) return;
+        // Called on every panel refresh, not only on a change: a day/night switch hides the background
+        // (day mode clears it), and this puts it back; it reloads nothing while it is already shown.
         mSongCoverUrl = coverUrl;
         showDynamicBackground(coverUrl != null ? coverUrl : mStationBgUrl);
     }
