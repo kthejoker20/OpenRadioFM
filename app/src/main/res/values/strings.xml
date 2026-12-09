@@ -2,6 +2,7 @@
     <string name="app_name">OpenRadioFM</string>
     <!-- Personal build: the Recent button (English only, like the rest of the stereo build's additions). -->
     <string name="recent_songs" translatable="false">Recently played</string>
+    <string name="recent_songs_button" translatable="false">Recently played songs</string>
     <string name="recent_songs_empty" translatable="false">No songs yet. Songs show here once the radio identifies them.</string>
     <string name="recent_songs_close" translatable="false">Close</string>
     <string name="app_name_internal">OpenRadioFM - v5.8</string>
