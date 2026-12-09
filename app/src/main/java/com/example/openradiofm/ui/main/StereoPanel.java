@@ -200,6 +200,9 @@ public final class StereoPanel {
     /** The text the box shows (looked up once it was complete), and the song it named, if any. */
     private String mSongText = "";
     private SongArt.Song mSong;
+    /** The cover on the background, kept through ads; and when its song was last seen. */
+    private String mCover;
+    private long mCoverAt;
     private String mPending = "";
     private long mPendingSince;
     private String mPsLine = "";
@@ -231,6 +234,7 @@ public final class StereoPanel {
             mSong = null;
             mPending = "";
             mPsLine = "";
+            mCover = null;
             mRtAt = 0;
             mScroll.reset();
         }
@@ -287,7 +291,15 @@ public final class StereoPanel {
         // The song's album cover goes on the big background (an artist's photo does not); the station's
         // logo shows there otherwise. The small picture in this box is gone (the driver asked).
         if (art != null) MainActivity.setVisibilityIfChanged(art, View.GONE);
-        String cover = mSong != null && !"artist photo".equals(mSong.source) ? mSong.artUrl : null;
+        // Ads and slogans between songs don't take the cover away (the driver asked): it stays until another
+        // song is identified, the station changes, or 8 minutes pass without a song.
+        if (mSong != null) {
+            mCover = !"artist photo".equals(mSong.source) ? mSong.artUrl : null;
+            mCoverAt = now;
+        } else if (mCover != null && now - mCoverAt > 8 * 60_000L) {
+            mCover = null;
+        }
+        String cover = mCover;
         if (mActivity.mLogoManager != null) mActivity.mLogoManager.setSongCover(cover);
     }
 

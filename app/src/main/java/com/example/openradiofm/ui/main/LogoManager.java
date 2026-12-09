@@ -399,6 +399,8 @@ public class LogoManager {
         }
         try { ivDynamicBackground.setImageDrawable(null); } catch (Exception ignored) {}
         mLastDynamicBgUrl = null;
+        mShownBgUrl = null;
+        mBgLoading = false;
         MainActivity.setVisibilityIfChanged(ivDynamicBackground, View.GONE);
         // V2.6: No forzar recarga del fondo estático aquí; en bgMode=1 provocaba parpadeo (clear+reload).
     }
@@ -406,6 +408,19 @@ public class LogoManager {
     /** Personal build: the station's logo for the background, and the song's cover shown over it. */
     private String mStationBgUrl;
     private String mSongCoverUrl;
+    /** The picture the background really shows, one loading now, and the last that failed. */
+    private String mShownBgUrl;
+    private boolean mBgLoading;
+    private String mBgFailedUrl;
+    private long mBgFailedAt;
+
+    private boolean darkSkin() {
+        com.example.openradiofm.ui.theme.ThemeManager tm = mActivity.mThemeManager;
+        com.example.openradiofm.ui.theme.ThemeManager.Skin skin = tm != null ? tm.getActiveSkin() : null;
+        return skin != com.example.openradiofm.ui.theme.ThemeManager.Skin.DAY_MODE
+                && skin != com.example.openradiofm.ui.theme.ThemeManager.Skin.CLEAR
+                && skin != com.example.openradiofm.ui.theme.ThemeManager.Skin.WHITE;
+    }
 
     /**
      * Actualiza el fondo dinámico (difuminado). Personal build: while a song's album cover is known
@@ -438,13 +453,24 @@ public class LogoManager {
             if (logoUrl != null && !logoUrl.isEmpty()) {
                 // Si la URL es la misma pero el fondo quedó vacío (p. ej. zapping → cancelación → onLoadCleared),
                 // debemos reintentar la carga para evitar "a veces no aparece".
-                boolean needsReload = !logoUrl.equals(mLastDynamicBgUrl)
+                // Personal build: brighter on the dark skins, where a cover at a quarter was almost black.
+                float alpha = darkSkin() ? 0.5f : 0.25f;
+                if (ivDynamicBackground.getAlpha() != alpha) ivDynamicBackground.setAlpha(alpha);
+                // Personal build: reload until the picture asked for is the one showing (a result that came
+                // after a station change was dropped, and a cover then never showed), but not while it is
+                // still loading, and a failed one only every 30 seconds.
+                long nowMs = android.os.SystemClock.elapsedRealtime();
+                boolean loadingThis = mBgLoading && logoUrl.equals(mLastDynamicBgUrl);
+                boolean failedLately = logoUrl.equals(mBgFailedUrl) && nowMs - mBgFailedAt < 30_000;
+                boolean needsReload = !loadingThis && !failedLately && (!logoUrl.equals(mShownBgUrl)
                         || ivDynamicBackground.getDrawable() == null
                         || ivDynamicBackground.getVisibility() != View.VISIBLE
-                        || mDynamicBgTarget == null;
+                        || mDynamicBgTarget == null);
                 if (needsReload) {
                     final int genAtStart = mActivity.mRdsLogoTransition.logoUiGeneration.get();
+                    final String forUrl = logoUrl;
                     mLastDynamicBgUrl = logoUrl;
+                    mBgLoading = true;
                     MainActivity.setVisibilityIfChanged(ivDynamicBackground, View.VISIBLE);
                     int aspect = 0;
                     try {
@@ -461,20 +487,35 @@ public class LogoManager {
                     mDynamicBgTarget = new CustomTarget<Drawable>() {
                         @Override
                         public void onResourceReady(Drawable resource, Transition<? super Drawable> transition) {
+                            mBgLoading = false;
                             if (mActivity.isFinishing() || mActivity.isDestroyed()) return;
+                            // A station change meanwhile: dropped; the next refresh asks again if still wanted.
                             if (genAtStart != mActivity.mRdsLogoTransition.logoUiGeneration.get()) return;
                             ivDynamicBackground.setImageDrawable(resource);
+                            mShownBgUrl = forUrl;
+                        }
+
+                        @Override
+                        public void onLoadFailed(Drawable errorDrawable) {
+                            mBgLoading = false;
+                            mBgFailedUrl = forUrl;
+                            mBgFailedAt = android.os.SystemClock.elapsedRealtime();
+                            Log.w(TAG, "background picture failed: " + forUrl);
                         }
 
                         @Override
                         public void onLoadCleared(Drawable placeholder) {
                             // Evitar “fantasmas” al invalidar por generación
+                            mBgLoading = false;
+                            mShownBgUrl = null;
                             try { ivDynamicBackground.setImageDrawable(null); } catch (Exception ignored) {}
                         }
                     };
                     Glide.with(ivDynamicBackground)
                             .load(logoUrl)
-                            .signature(new ObjectKey(getFileSignature(logoUrl)))
+                            // A web cover keeps its address as its key, so Glide's cache serves it again
+                            // (a timestamp made every reload a new download over the phone's connection).
+                            .signature(new ObjectKey(logoUrl.startsWith("http") ? logoUrl : String.valueOf(getFileSignature(logoUrl))))
                             .apply(new RequestOptions()
                                     .format(DecodeFormat.PREFER_ARGB_8888)
                                     .override(decode[0], decode[1])
