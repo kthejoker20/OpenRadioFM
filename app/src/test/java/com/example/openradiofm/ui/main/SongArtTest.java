@@ -140,4 +140,13 @@ public class SongArtTest {
         assertNull(SongArt.wholeMatch("ils As Alive As You Need", nin, song));
         assertNull(SongArt.wholeMatch("Nine Inch Nails", nin, song));
     }
+
+    @Test
+    public void recentListUsesTheSmallCover() {
+        assertEquals("https://cdn-images.dzcdn.net/images/cover/abc/120x120-000000-80-0-0.jpg",
+                SongHistory.thumb("https://cdn-images.dzcdn.net/images/cover/abc/500x500-000000-80-0-0.jpg"));
+        assertEquals("https://cdn-images.dzcdn.net/images/artist/def/120x120-000000-80-0-0.jpg",
+                SongHistory.thumb("https://cdn-images.dzcdn.net/images/artist/def/500x500-000000-80-0-0.jpg"));
+        assertEquals("/sdcard/logo.png", SongHistory.thumb("/sdcard/logo.png"));
+    }
 }

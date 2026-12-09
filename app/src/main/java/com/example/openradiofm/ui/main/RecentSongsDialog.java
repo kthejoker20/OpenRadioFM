@@ -72,7 +72,7 @@ public final class RecentSongsDialog {
             cover.setBackground(coverBg);
             cover.setClipToOutline(true);
             if (!e.coverUrl.isEmpty()) {
-                Glide.with(activity).load(e.coverUrl).centerCrop().into(cover);
+                Glide.with(activity).load(SongHistory.thumb(e.coverUrl)).centerCrop().into(cover);
             } else {
                 cover.setImageResource(R.drawable.ic_recent_songs);
                 cover.setScaleType(ImageView.ScaleType.CENTER_INSIDE);

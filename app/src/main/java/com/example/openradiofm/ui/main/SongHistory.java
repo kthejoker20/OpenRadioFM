@@ -50,6 +50,22 @@ public final class SongHistory {
             list = next;
         }
         save(context, list);
+        // The small cover is fetched now, while the song plays, so the list shows it at once when opened.
+        if (!fresh.coverUrl.isEmpty()) {
+            try {
+                com.bumptech.glide.Glide.with(context.getApplicationContext()).downloadOnly().load(thumb(fresh.coverUrl)).submit();
+            } catch (Exception ignored) {
+            }
+        }
+    }
+
+    /**
+     * The list's small cover: Deezer serves any square size, and 120x120 is about 6 KB where the 500x500
+     * the background uses is about 50 KB. Other addresses are used as they are.
+     */
+    public static String thumb(String url) {
+        if (url == null || !url.contains("dzcdn.net")) return url;
+        return url.replaceFirst("/\\d+x\\d+-", "/120x120-");
     }
 
     public static synchronized List<Entry> list(Context context) {
