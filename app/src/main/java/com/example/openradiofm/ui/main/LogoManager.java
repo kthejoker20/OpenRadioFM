@@ -413,6 +413,8 @@ public class LogoManager {
     private boolean mBgLoading;
     private String mBgFailedUrl;
     private String mLastSkipKey;
+    /** Which background request is the current one; older ones' callbacks change nothing. */
+    private int mBgSeq;
     private long mBgFailedAt;
 
     /** The picture the background should show now: the song's cover, else the station's logo. */
@@ -509,7 +511,6 @@ public class LogoManager {
                 if (needsReload) {
                     final String forUrl = logoUrl;
                     mLastDynamicBgUrl = logoUrl;
-                    mBgLoading = true;
                     MainActivity.setVisibilityIfChanged(ivDynamicBackground, View.VISIBLE);
                     int aspect = 0;
                     try {
@@ -523,9 +524,15 @@ public class LogoManager {
                         try { Glide.with(mActivity.getApplicationContext()).clear(mDynamicBgTarget); } catch (Exception ignored) {}
                         mDynamicBgTarget = null;
                     }
+                    // Marked loading only after the old request is cancelled: cancelling it used to mark this new
+                    // one "not loading", so the next refresh (every half second) started it again, cancelling it,
+                    // and a cover that took longer than that over the phone's connection never arrived.
+                    final int seq = ++mBgSeq;
+                    mBgLoading = true;
                     mDynamicBgTarget = new CustomTarget<Drawable>() {
                         @Override
                         public void onResourceReady(Drawable resource, Transition<? super Drawable> transition) {
+                            if (seq != mBgSeq) return; // a newer request took over
                             mBgLoading = false;
                             if (mActivity.isFinishing() || mActivity.isDestroyed()) return;
                             // Kept while it is still the picture wanted. (It used to be dropped whenever the screen's
@@ -544,6 +551,7 @@ public class LogoManager {
 
                         @Override
                         public void onLoadFailed(Drawable errorDrawable) {
+                            if (seq != mBgSeq) return;
                             mBgLoading = false;
                             mBgFailedUrl = forUrl;
                             mBgFailedAt = android.os.SystemClock.elapsedRealtime();
@@ -554,9 +562,11 @@ public class LogoManager {
                         @Override
                         public void onLoadCleared(Drawable placeholder) {
                             // Evitar “fantasmas” al invalidar por generación
-                            mBgLoading = false;
-                            if (mShownBgUrl != null) Forensics.log("BG", "cleared by Glide (was " + mShownBgUrl + ")");
-                            mShownBgUrl = null;
+                            if (seq == mBgSeq) {
+                                mBgLoading = false;
+                                if (mShownBgUrl != null) Forensics.log("BG", "cleared by Glide (was " + mShownBgUrl + ")");
+                                mShownBgUrl = null;
+                            }
                             try { ivDynamicBackground.setImageDrawable(null); } catch (Exception ignored) {}
                         }
                     };
