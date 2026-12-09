@@ -58,7 +58,12 @@ public final class SongArt {
         }
     };
     private static final Map<String, Long> FAILED_AT = new LinkedHashMap<>();
-    private static String sPending;
+    /**
+     * Lookups running now, by song key, with everyone waiting for each: the panel and the service (and
+     * two texts naming the same song) can ask for one song at once, and every one of them hears the
+     * answer (a second ask used to be dropped, so CarLink never got a cover the panel had found).
+     */
+    private static final java.util.Map<String, java.util.List<Object[]>> PENDING = new java.util.HashMap<>();
 
     private SongArt() {}
 
@@ -212,6 +217,27 @@ public final class SongArt {
      * the main thread, with null when the text is not a song (an ad, a slogan) or nothing matched.
      * [names]: the station's names, branding and call sign, to drop "on The HOG!".
      */
+    /**
+     * True when the last lookup of this text's song failed on the network (no data in the car) under
+     * [RETRY_MS] ago, so a null from [lookup] means "try again later", not "not a song".
+     */
+    public static boolean failedRecently(String radioText, String names) {
+        final String t = clean(radioText, names);
+        final String[] parts = garbled(t) ? null : split(t);
+        if (parts == null && (garbled(t) || !couldBeSong(t))) return false;
+        final String key = parts != null ? norm(parts[0]) + "|" + norm(parts[1]) : "*" + norm(t);
+        synchronized (CACHE) {
+            Long failed = FAILED_AT.get(key);
+            return failed != null && System.currentTimeMillis() - failed < RETRY_MS;
+        }
+    }
+
+    /** How long after a failed lookup the same song may be tried again. */
+    public static long retryMillis() { return RETRY_MS; }
+
+    /** A line for the station text log, from outside this class. */
+    public static void note(String line) { log(line); }
+
     public static void lookup(String radioText, String names, Listener listener) {
         final String t = clean(radioText, names);
         final String[] parts = garbled(t) ? null : split(t);
@@ -236,8 +262,14 @@ public final class SongArt {
                 listener.onSong(radioText, null);
                 return;
             }
-            if (key.equals(sPending)) return;
-            sPending = key;
+            java.util.List<Object[]> waiting = PENDING.get(key);
+            if (waiting != null) {
+                waiting.add(new Object[]{radioText, listener});
+                return;
+            }
+            waiting = new java.util.ArrayList<>();
+            waiting.add(new Object[]{radioText, listener});
+            PENDING.put(key, waiting);
         }
         IO.execute(() -> {
             Song found = null;
@@ -249,8 +281,9 @@ public final class SongArt {
                 log("SONG lookup failed (" + e.getClass().getSimpleName() + " " + e.getMessage() + "): " + t);
             }
             final Song result = found;
+            final java.util.List<Object[]> waitingNow;
             synchronized (CACHE) {
-                sPending = null;
+                waitingNow = PENDING.remove(key);
                 if (networkError) FAILED_AT.put(key, System.currentTimeMillis());
                 else CACHE.put(key, result);
             }
@@ -260,7 +293,11 @@ public final class SongArt {
             synchronized (SongArt.class) {
                 if (sMain == null) sMain = new Handler(Looper.getMainLooper());
             }
-            sMain.post(() -> listener.onSong(radioText, result));
+            final java.util.List<Object[]> all = waitingNow;
+            sMain.post(() -> {
+                if (all == null) return;
+                for (Object[] w : all) ((Listener) w[1]).onSong((String) w[0], result);
+            });
         });
     }
 

@@ -1690,7 +1690,20 @@ public class RadioMediaService extends MediaBrowserServiceCompat {
             com.example.openradiofm.ui.main.SongArt.lookup(text, names,
                     (radioText, song) -> {
                         // Ignore a stale result if the radio text has moved on.
-                        if (radioText == null || !radioText.trim().equals(mNpRt == null ? "" : mNpRt.trim())) return;
+                        if (radioText == null || !radioText.trim().equals(mNpRt == null ? "" : mNpRt.trim())) {
+                            if (song != null) com.example.openradiofm.ui.main.SongArt.note("SONG result came after the text moved on: "
+                                    + song.artist + " / " + song.title);
+                            return;
+                        }
+                        if (song == null && com.example.openradiofm.ui.main.SongArt.failedRecently(radioText, names)) {
+                            // No data for a moment: try this song again while it is still on, instead of never.
+                            mMainHandler.postDelayed(() -> {
+                                if (text.equals(mNpLookedUpRt) && text.equals(mNpRt == null ? "" : mNpRt.trim())) {
+                                    com.example.openradiofm.ui.main.SongArt.note("SONG retrying after a failed lookup: " + text);
+                                    lookupSettledSong(text, station);
+                                }
+                            }, com.example.openradiofm.ui.main.SongArt.retryMillis() + 500);
+                        }
                         if (song == null) {
                             mNpArtist = null; mNpSong = null; mNpCoverUrl = null;
                             // No song matched: an ad or a garbled song line stays off CarLink's bar
