@@ -1577,8 +1577,13 @@ public class RadioMediaService extends MediaBrowserServiceCompat {
             i.putExtra("artist", mNpArtist == null ? "" : mNpArtist);
             i.putExtra("song", mNpSong == null ? "" : mNpSong);
             i.putExtra("cover", mNpCoverUrl == null ? "" : mNpCoverUrl);
+            String before = sNowPlayingCover;
             sNowPlayingCover = mNpCoverUrl;
             sNowPlayingFreq = mNpFreqKhz;
+            if (mNpCoverUrl == null ? before != null : !mNpCoverUrl.equals(before)) {
+                com.example.openradiofm.ui.main.Forensics.log("SERVICE", "cover sent to CarLink -> " + mNpCoverUrl
+                        + " (" + mNpFreqKhz + " kHz, " + mNpArtist + " / " + mNpSong + ")");
+            }
             byte[] logo = mNpLogoPng;
             if (logo != null) i.putExtra("logo", logo);
             i.putExtra("signal", mNpRealSignal ? mNpSignalBars : estimatedSignalBars());

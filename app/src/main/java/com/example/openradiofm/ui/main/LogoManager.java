@@ -412,11 +412,28 @@ public class LogoManager {
     private String mShownBgUrl;
     private boolean mBgLoading;
     private String mBgFailedUrl;
+    private String mLastSkipKey;
     private long mBgFailedAt;
 
     /** The picture the background should show now: the song's cover, else the station's logo. */
     private String wantedBgUrl() {
         return mSongCoverUrl != null ? mSongCoverUrl : mStationBgUrl;
+    }
+
+    private String skinName() {
+        com.example.openradiofm.ui.theme.ThemeManager tm = mActivity.mThemeManager;
+        com.example.openradiofm.ui.theme.ThemeManager.Skin skin = tm != null ? tm.getActiveSkin() : null;
+        return String.valueOf(skin);
+    }
+
+    /** Personal build: the background's whole state on one line, for the cover log. */
+    public String backgroundState() {
+        ImageView v = mActivity.findViewById(R.id.ivDynamicBackground);
+        int bgMode = mActivity.mPrefs != null ? mActivity.mPrefs.getInt("pref_bg_mode", 1) : -1;
+        return "wanted " + wantedBgUrl() + " | shown " + mShownBgUrl + " | loading " + mBgLoading
+                + " | failed " + mBgFailedUrl + " | bgMode " + bgMode + " | skin " + skinName()
+                + (v == null ? " | no view" : " | visible " + (v.getVisibility() == View.VISIBLE)
+                        + " drawable " + (v.getDrawable() != null) + " alpha " + v.getAlpha());
     }
 
     private boolean darkSkin() {
@@ -432,6 +449,9 @@ public class LogoManager {
      * ({@link #setSongCover}) the background shows the cover; the station's logo otherwise.
      */
     public void updateDynamicBackground(String logoUrl) {
+        if (logoUrl == null ? mStationBgUrl != null : !logoUrl.equals(mStationBgUrl)) {
+            Forensics.log("BG", "station logo -> " + logoUrl + (mSongCoverUrl != null ? " (cover still wins: " + mSongCoverUrl + ")" : ""));
+        }
         mStationBgUrl = logoUrl;
         showDynamicBackground(mSongCoverUrl != null ? mSongCoverUrl : logoUrl);
     }
@@ -440,6 +460,9 @@ public class LogoManager {
     public void setSongCover(String coverUrl) {
         // Called on every panel refresh, not only on a change: a day/night switch hides the background
         // (day mode clears it), and this puts it back; it reloads nothing while it is already shown.
+        if (coverUrl == null ? mSongCoverUrl != null : !coverUrl.equals(mSongCoverUrl)) {
+            Forensics.log("BG", "song cover -> " + coverUrl);
+        }
         mSongCoverUrl = coverUrl;
         showDynamicBackground(coverUrl != null ? coverUrl : mStationBgUrl);
     }
@@ -454,6 +477,10 @@ public class LogoManager {
         if (ivDynamicBackground == null) return;
 
         int bgMode = mActivity.mPrefs.getInt("pref_bg_mode", 1);
+        if (bgMode != 2 && !("bgMode" + bgMode).equals(mLastSkipKey)) {
+            mLastSkipKey = "bgMode" + bgMode;
+            Forensics.log("BG", "background picture is off in the settings (mode " + bgMode + "): nothing is drawn");
+        }
         if (bgMode == 2) {
             if (logoUrl != null && !logoUrl.isEmpty()) {
                 // Si la URL es la misma pero el fondo quedó vacío (p. ej. zapping → cancelación → onLoadCleared),
@@ -471,6 +498,14 @@ public class LogoManager {
                         || ivDynamicBackground.getDrawable() == null
                         || ivDynamicBackground.getVisibility() != View.VISIBLE
                         || mDynamicBgTarget == null);
+                if (!needsReload && !logoUrl.equals(mShownBgUrl)) {
+                    String reason = loadingThis ? "still loading" : failedLately ? "failed under 30 s ago" : "view already set";
+                    String key = logoUrl + reason;
+                    if (!key.equals(mLastSkipKey)) {
+                        mLastSkipKey = key;
+                        Forensics.log("BG", "waiting on " + logoUrl + ": " + reason);
+                    }
+                }
                 if (needsReload) {
                     final String forUrl = logoUrl;
                     mLastDynamicBgUrl = logoUrl;
@@ -498,11 +533,13 @@ public class LogoManager {
                             // saw, so only the station's logo, read off the stereo at once, ever showed.)
                             if (!forUrl.equals(wantedBgUrl())) {
                                 if (forUrl.startsWith("http")) SongArt.note("BACKGROUND dropped (no longer wanted) " + forUrl);
+                                Forensics.log("BG", "dropped " + forUrl + " (now wanted: " + wantedBgUrl() + ")");
                                 return;
                             }
                             ivDynamicBackground.setImageDrawable(resource);
                             mShownBgUrl = forUrl;
                             if (forUrl.startsWith("http")) SongArt.note("BACKGROUND shown " + forUrl);
+                            Forensics.log("BG", "SHOWN " + forUrl);
                         }
 
                         @Override
@@ -518,12 +555,36 @@ public class LogoManager {
                         public void onLoadCleared(Drawable placeholder) {
                             // Evitar “fantasmas” al invalidar por generación
                             mBgLoading = false;
+                            if (mShownBgUrl != null) Forensics.log("BG", "cleared by Glide (was " + mShownBgUrl + ")");
                             mShownBgUrl = null;
                             try { ivDynamicBackground.setImageDrawable(null); } catch (Exception ignored) {}
                         }
                     };
+                    final long startedAt = android.os.SystemClock.elapsedRealtime();
+                    Forensics.log("BG", "load start " + logoUrl + " | skin " + skinName() + " alpha " + alpha
+                            + " | net " + (logoUrl.startsWith("http") ? Forensics.net() : "(local file)"));
                     Glide.with(ivDynamicBackground)
                             .load(logoUrl)
+                            .listener(new com.bumptech.glide.request.RequestListener<Drawable>() {
+                                @Override
+                                public boolean onLoadFailed(com.bumptech.glide.load.engine.GlideException e, Object model,
+                                        com.bumptech.glide.request.target.Target<Drawable> target, boolean first) {
+                                    StringBuilder why = new StringBuilder(e != null ? String.valueOf(e.getMessage()) : "unknown");
+                                    if (e != null) for (Throwable c : e.getRootCauses()) why.append(" | root ").append(Forensics.why(c));
+                                    Forensics.log("BG", "load FAILED after " + (android.os.SystemClock.elapsedRealtime() - startedAt)
+                                            + " ms " + forUrl + " : " + why + " | net " + Forensics.net());
+                                    return false;
+                                }
+
+                                @Override
+                                public boolean onResourceReady(Drawable r, Object model,
+                                        com.bumptech.glide.request.target.Target<Drawable> target,
+                                        com.bumptech.glide.load.DataSource source, boolean first) {
+                                    Forensics.log("BG", "load done in " + (android.os.SystemClock.elapsedRealtime() - startedAt)
+                                            + " ms from " + source + " " + forUrl);
+                                    return false;
+                                }
+                            })
                             // A web cover keeps its address as its key, so Glide's cache serves it again
                             // (a timestamp made every reload a new download over the phone's connection).
                             .signature(new ObjectKey(logoUrl.startsWith("http") ? logoUrl : String.valueOf(getFileSignature(logoUrl))))

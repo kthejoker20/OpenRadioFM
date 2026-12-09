@@ -242,6 +242,7 @@ public final class SongArt {
         final String t = clean(radioText, names);
         final String[] parts = garbled(t) ? null : split(t);
         if (parts == null && (garbled(t) || !couldBeSong(t))) {
+            Forensics.log("SONG", "not a song (no lookup): " + t);
             listener.onSong(radioText, null);
             return;
         }
@@ -253,24 +254,28 @@ public final class SongArt {
             cached = CACHE.get(key);
         }
         if (known) {
+            Forensics.log("SONG", "from memory: " + t + " -> " + (cached != null ? cached.artUrl : "no match"));
             listener.onSong(radioText, cached);
             return;
         }
         synchronized (CACHE) {
             Long failed = FAILED_AT.get(key);
             if (failed != null && System.currentTimeMillis() - failed < RETRY_MS) {
+                Forensics.log("SONG", "not asked again yet (failed " + (System.currentTimeMillis() - failed) / 1000 + " s ago): " + t);
                 listener.onSong(radioText, null);
                 return;
             }
             java.util.List<Object[]> waiting = PENDING.get(key);
             if (waiting != null) {
                 waiting.add(new Object[]{radioText, listener});
+                Forensics.log("SONG", "joined a lookup already running: " + t);
                 return;
             }
             waiting = new java.util.ArrayList<>();
             waiting.add(new Object[]{radioText, listener});
             PENDING.put(key, waiting);
         }
+        Forensics.log("SONG", "lookup start: " + t);
         IO.execute(() -> {
             Song found = null;
             boolean networkError = false;
@@ -287,6 +292,9 @@ public final class SongArt {
                 if (networkError) FAILED_AT.put(key, System.currentTimeMillis());
                 else CACHE.put(key, result);
             }
+            Forensics.log("SONG", networkError ? "lookup FAILED (network): " + t
+                    : found != null ? "found " + found.artist + " / " + found.title + " (" + found.source + ") cover " + found.artUrl
+                    : "no match: " + t);
             if (!networkError) log(found != null
                     ? "SONG found " + found.artist + " / " + found.title + " (" + found.source + ") cover " + found.artUrl
                     : "SONG no match: " + t);
@@ -411,12 +419,24 @@ public final class SongArt {
         HttpURLConnection c = (HttpURLConnection) new URL(url).openConnection();
         c.setConnectTimeout(6000);
         c.setReadTimeout(8000);
-        try (InputStream in = c.getInputStream()) {
-            ByteArrayOutputStream out = new ByteArrayOutputStream();
-            byte[] buf = new byte[8192];
-            int n;
-            while ((n = in.read(buf)) > 0) out.write(buf, 0, n);
-            return new JSONObject(out.toString("UTF-8"));
+        long t0 = android.os.SystemClock.elapsedRealtime();
+        String net = Forensics.net();
+        int code = -1;
+        try {
+            code = c.getResponseCode();
+            try (InputStream in = c.getInputStream()) {
+                ByteArrayOutputStream out = new ByteArrayOutputStream();
+                byte[] buf = new byte[8192];
+                int n;
+                while ((n = in.read(buf)) > 0) out.write(buf, 0, n);
+                Forensics.log("WEB", "HTTP " + code + " " + out.size() + " bytes in " + (android.os.SystemClock.elapsedRealtime() - t0)
+                        + " ms " + url + " | net " + net);
+                return new JSONObject(out.toString("UTF-8"));
+            }
+        } catch (Exception e) {
+            Forensics.log("WEB", "FAILED (HTTP " + code + ") after " + (android.os.SystemClock.elapsedRealtime() - t0) + " ms "
+                    + url + " : " + Forensics.why(e) + " | net " + net);
+            throw e;
         } finally {
             c.disconnect();
         }

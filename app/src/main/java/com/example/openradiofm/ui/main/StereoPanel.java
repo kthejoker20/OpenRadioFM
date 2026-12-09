@@ -77,6 +77,8 @@ public final class StereoPanel {
         if (mRunning) return;
         mRunning = true;
         OutsideTemp.listen(mActivity);
+        if (mActivity.mRepository != null) Forensics.init(mActivity, mActivity.mRepository.getPreferredLogoDir());
+        Forensics.log("APP", "screen opened | net " + Forensics.net());
         SongArt.sLog = this::logLine;
         // Personal build: the Recent button (only in the layout that has it).
         android.view.View recent = mActivity.findViewById(com.example.openradiofm.R.id.btnRecent);
@@ -203,6 +205,8 @@ public final class StereoPanel {
     /** The cover on the background, kept through ads; and when its song was last seen. */
     private String mCover;
     private long mCoverAt;
+    private String mLoggedCover;
+    private long mStateLoggedAt;
     private String mPending = "";
     private long mPendingSince;
     private String mPsLine = "";
@@ -307,6 +311,17 @@ public final class StereoPanel {
             mCover = null;
         }
         String cover = mCover;
+        String from = (service != null && !service.isEmpty() && com.example.openradiofm.service.RadioMediaService.sNowPlayingFreq == freq)
+                ? "service" : mSong != null ? "screen lookup" : cover != null ? "kept (no song text now)" : "none";
+        if (cover == null ? mLoggedCover != null : !cover.equals(mLoggedCover)) {
+            mLoggedCover = cover;
+            Forensics.log("SCREEN", "cover chosen -> " + cover + " (from " + from + ", " + freq + " kHz, text: " + mSongText + ")");
+        }
+        if (now - mStateLoggedAt > 30_000 && mActivity.mLogoManager != null) {
+            mStateLoggedAt = now;
+            Forensics.log("STATE", mActivity.mLogoManager.backgroundState() + " | service cover "
+                    + com.example.openradiofm.service.RadioMediaService.sNowPlayingCover + " | net " + Forensics.net());
+        }
         if (mActivity.mLogoManager != null) mActivity.mLogoManager.setSongCover(cover);
     }
 
