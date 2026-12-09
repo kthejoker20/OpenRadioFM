@@ -154,6 +154,9 @@ public class RadioMediaService extends MediaBrowserServiceCompat {
     private volatile String mNpArtist = null;
     private volatile String mNpSong = null;
     private volatile String mNpCoverUrl = null;
+    /** Personal build: the cover sent to CarLink, and when, for OpenRadioFM's own background (same process). */
+    public static volatile String sNowPlayingCover;
+    public static volatile int sNowPlayingFreq;
     private volatile int mNpSignalBars = 0;
     private volatile String mNpLookedUpRt = null;
     /** Personal build: the radio text was an ad or an unmatched song line: not sent to CarLink. */
@@ -1574,6 +1577,8 @@ public class RadioMediaService extends MediaBrowserServiceCompat {
             i.putExtra("artist", mNpArtist == null ? "" : mNpArtist);
             i.putExtra("song", mNpSong == null ? "" : mNpSong);
             i.putExtra("cover", mNpCoverUrl == null ? "" : mNpCoverUrl);
+            sNowPlayingCover = mNpCoverUrl;
+            sNowPlayingFreq = mNpFreqKhz;
             byte[] logo = mNpLogoPng;
             if (logo != null) i.putExtra("logo", logo);
             i.putExtra("signal", mNpRealSignal ? mNpSignalBars : estimatedSignalBars());

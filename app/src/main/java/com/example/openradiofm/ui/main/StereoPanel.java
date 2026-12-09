@@ -293,8 +293,15 @@ public final class StereoPanel {
         if (art != null) MainActivity.setVisibilityIfChanged(art, View.GONE);
         // Ads and slogans between songs don't take the cover away (the driver asked): it stays until another
         // song is identified, the station changes, or 8 minutes pass without a song.
-        if (mSong != null) {
-            mCover = !"artist photo".equals(mSong.source) ? mSong.artUrl : null;
+        // The cover CarLink gets (the service's lookup, which is quicker than this box's) comes first, then
+        // this box's own; an artist's photo counts too, as on CarLink.
+        String service = com.example.openradiofm.service.RadioMediaService.sNowPlayingCover;
+        if (service != null && !service.isEmpty()
+                && com.example.openradiofm.service.RadioMediaService.sNowPlayingFreq == freq) {
+            mCover = service;
+            mCoverAt = now;
+        } else if (mSong != null) {
+            mCover = mSong.artUrl; // a song with no picture at all: the station's logo
             mCoverAt = now;
         } else if (mCover != null && now - mCoverAt > 8 * 60_000L) {
             mCover = null;
