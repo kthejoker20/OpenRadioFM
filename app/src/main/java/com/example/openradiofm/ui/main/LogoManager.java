@@ -539,13 +539,11 @@ public class LogoManager {
                             // logo counter moved during the download, which a cover off the internet nearly always
                             // saw, so only the station's logo, read off the stereo at once, ever showed.)
                             if (!forUrl.equals(wantedBgUrl())) {
-                                if (forUrl.startsWith("http")) SongArt.note("BACKGROUND dropped (no longer wanted) " + forUrl);
                                 Forensics.log("BG", "dropped " + forUrl + " (now wanted: " + wantedBgUrl() + ")");
                                 return;
                             }
                             ivDynamicBackground.setImageDrawable(resource);
                             mShownBgUrl = forUrl;
-                            if (forUrl.startsWith("http")) SongArt.note("BACKGROUND shown " + forUrl);
                             Forensics.log("BG", "SHOWN " + forUrl);
                         }
 
@@ -556,7 +554,6 @@ public class LogoManager {
                             mBgFailedUrl = forUrl;
                             mBgFailedAt = android.os.SystemClock.elapsedRealtime();
                             Log.w(TAG, "background picture failed: " + forUrl);
-                            if (forUrl.startsWith("http")) SongArt.note("BACKGROUND failed " + forUrl);
                         }
 
                         @Override

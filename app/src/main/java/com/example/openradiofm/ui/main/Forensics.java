@@ -21,6 +21,9 @@ import java.util.concurrent.Executors;
 public final class Forensics {
     private Forensics() {}
 
+    /** Off (the driver asked): nothing is written, no Android log is read, crashes are left to Android. */
+    private static final boolean ENABLED = false;
+
     private static volatile File sDir;
     private static volatile Context sApp;
     private static final ExecutorService IO = Executors.newSingleThreadExecutor();
@@ -32,6 +35,7 @@ public final class Forensics {
      * own Android warnings and errors into the log, and records any crash with its full stack.
      */
     public static void init(Context context, File dir) {
+        if (!ENABLED) return;
         if (context != null) sApp = context.getApplicationContext();
         if (dir != null) sDir = dir;
         if (sAppLogStarted || dir == null) return;
@@ -82,6 +86,7 @@ public final class Forensics {
 
     /** One timestamped line: [area] what happened. */
     public static void log(String area, String what) {
+        if (!ENABLED) return;
         final File dir = sDir;
         if (dir == null) return;
         final String line = new SimpleDateFormat("MM-dd HH:mm:ss.SSS", Locale.US).format(new Date())
@@ -104,6 +109,7 @@ public final class Forensics {
 
     /** The network as Android sees it now: "wifi validated", "cellular no-internet", "none". */
     public static String net() {
+        if (!ENABLED) return "";
         Context c = sApp;
         if (c == null) return "unknown";
         try {
