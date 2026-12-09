@@ -131,7 +131,8 @@ public final class StereoPanel {
         int freq = mActivity.mLastFreq;
         boolean am = mActivity.mCurrentBand >= 3;
         Object stationLogo = (!on || am) ? null : StationPack.logoModel(mActivity.mRepository, freq);
-        showMiddleLogo(stationLogo);
+        // The station's logo shows only in the big background (the driver asked): the middle box keeps the number, centred.
+        showMiddleLogo(null);
         if (!on) return;
 
         int color = textColor();
@@ -306,13 +307,13 @@ public final class StereoPanel {
                                             return false;
                                         }
                                     });
-                    if (stationLogo != null) req = req.error(com.bumptech.glide.Glide.with(art).load(glideModel(stationLogo)));
                     req.into(art);
                 }
             } else {
-                setLogo(art, stationLogo);
+                // Only a song's cover here, never the station's logo (that is in the background).
+                setLogo(art, null);
             }
-            MainActivity.setVisibilityIfChanged(art, (url != null || stationLogo != null) ? View.VISIBLE : View.INVISIBLE);
+            MainActivity.setVisibilityIfChanged(art, url != null ? View.VISIBLE : View.INVISIBLE);
         }
     }
 
