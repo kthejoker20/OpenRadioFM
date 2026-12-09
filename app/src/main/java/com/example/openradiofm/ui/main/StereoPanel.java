@@ -133,7 +133,10 @@ public final class StereoPanel {
         Object stationLogo = (!on || am) ? null : StationPack.logoModel(mActivity.mRepository, freq);
         // The station's logo shows only in the big background (the driver asked): the middle box keeps the number, centred.
         showMiddleLogo(null);
-        if (!on) return;
+        if (!on) {
+            if (mActivity.mLogoManager != null) mActivity.mLogoManager.setSongCover(null);
+            return;
+        }
 
         int color = textColor();
         showSong(freq, stationLogo, color);
@@ -271,7 +274,7 @@ public final class StereoPanel {
         }
         if (tvArtist != null) {
             MainActivity.setTextIfChanged(tvArtist, artist);
-            MainActivity.setVisibilityIfChanged(tvArtist, artist.isEmpty() ? View.INVISIBLE : View.VISIBLE);
+            MainActivity.setVisibilityIfChanged(tvArtist, artist.isEmpty() ? View.GONE : View.VISIBLE);
             if (tvArtist.getCurrentTextColor() != color) tvArtist.setTextColor(color);
         }
         if (tvTitle != null) {
@@ -279,42 +282,11 @@ public final class StereoPanel {
             MainActivity.setVisibilityIfChanged(tvTitle, title.isEmpty() ? View.GONE : View.VISIBLE);
             if (tvTitle.getCurrentTextColor() != color) tvTitle.setTextColor(color);
         }
-        if (art != null) {
-            String url = mSong != null ? mSong.artUrl : null;
-            if (url != null) {
-                String key = "url:" + url;
-                if (!key.equals(art.getTag())) {
-                    art.setTag(key);
-                    final String forUrl = url;
-                    com.bumptech.glide.RequestBuilder<android.graphics.drawable.Drawable> req =
-                            com.bumptech.glide.Glide.with(art).load(url).dontAnimate()
-                                    .timeout(15_000) // over the phone's Bluetooth connection
-                                    .listener(new com.bumptech.glide.request.RequestListener<android.graphics.drawable.Drawable>() {
-                                        @Override
-                                        public boolean onLoadFailed(com.bumptech.glide.load.engine.GlideException e, Object model,
-                                                com.bumptech.glide.request.target.Target<android.graphics.drawable.Drawable> target, boolean first) {
-                                            StringBuilder why = new StringBuilder(String.valueOf(e != null ? e.getMessage() : "unknown"));
-                                            if (e != null) for (Throwable c : e.getRootCauses()) why.append(" | ").append(c);
-                                            logLine("COVER failed " + forUrl + ": " + why);
-                                            return false;
-                                        }
-
-                                        @Override
-                                        public boolean onResourceReady(android.graphics.drawable.Drawable r, Object model,
-                                                com.bumptech.glide.request.target.Target<android.graphics.drawable.Drawable> target,
-                                                com.bumptech.glide.load.DataSource source, boolean first) {
-                                            logLine("COVER shown " + forUrl + " (" + source + ")");
-                                            return false;
-                                        }
-                                    });
-                    req.into(art);
-                }
-            } else {
-                // Only a song's cover here, never the station's logo (that is in the background).
-                setLogo(art, null);
-            }
-            MainActivity.setVisibilityIfChanged(art, url != null ? View.VISIBLE : View.INVISIBLE);
-        }
+        // The song's album cover goes on the big background (an artist's photo does not); the station's
+        // logo shows there otherwise. The small picture in this box is gone (the driver asked).
+        if (art != null) MainActivity.setVisibilityIfChanged(art, View.GONE);
+        String cover = mSong != null && !"artist photo".equals(mSong.source) ? mSong.artUrl : null;
+        if (mActivity.mLogoManager != null) mActivity.mLogoManager.setSongCover(cover);
     }
 
     /** A built-in logo (Integer resource) or a logo file (String path) as Glide takes it. */

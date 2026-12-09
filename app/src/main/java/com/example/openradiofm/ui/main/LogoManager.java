@@ -403,10 +403,27 @@ public class LogoManager {
         // V2.6: No forzar recarga del fondo estático aquí; en bgMode=1 provocaba parpadeo (clear+reload).
     }
 
+    /** Personal build: the station's logo for the background, and the song's cover shown over it. */
+    private String mStationBgUrl;
+    private String mSongCoverUrl;
+
     /**
-     * Actualiza el fondo dinámico (difuminado).
+     * Actualiza el fondo dinámico (difuminado). Personal build: while a song's album cover is known
+     * ({@link #setSongCover}) the background shows the cover; the station's logo otherwise.
      */
     public void updateDynamicBackground(String logoUrl) {
+        mStationBgUrl = logoUrl;
+        showDynamicBackground(mSongCoverUrl != null ? mSongCoverUrl : logoUrl);
+    }
+
+    /** Personal build: the album cover of the song playing, or null to show the station's logo again. */
+    public void setSongCover(String coverUrl) {
+        if (coverUrl == null ? mSongCoverUrl == null : coverUrl.equals(mSongCoverUrl)) return;
+        mSongCoverUrl = coverUrl;
+        showDynamicBackground(coverUrl != null ? coverUrl : mStationBgUrl);
+    }
+
+    private void showDynamicBackground(String logoUrl) {
         if (!isActivityUsable()) return;
         // V18.6: El Simple Layout gestiona su propio fondo dinámico basado en paletas.
         // Evitamos que LogoManager interfiera para no mezclar diseños.
