@@ -123,4 +123,21 @@ public class SongArtTest {
         assertFalse(SongArt.adLike("Rock Of Ages by Def Leppard on The HOG!"));
         assertFalse(SongArt.adLike("POISON - EVERY ROSE HAS ITS THORN 95 & 96-1 The Rock"));
     }
+
+    @Test
+    public void cutOffLinesStillNameTheSong() {
+        String nin = "Nine Inch Nails", song = "As Alive As You Need Me To Be";
+        // 102.9, 2026-12-09: the line was never sent whole.
+        assertEquals("cut-off line", SongArt.wholeMatch("Nine Inch Nails As Alive", nin, song));
+        assertEquals("cut-off line", SongArt.wholeMatch("Nine Inch Nails As Alive As You Need Me", nin, song));
+        assertEquals("cut-off line", SongArt.wholeMatch("ils As Alive As You Need Me To Be", nin, song));
+        // Title first, artist cut short.
+        assertEquals("cut-off line", SongArt.wholeMatch("Home Sweet Home Motley Cr", "Mötley Crüe", "Home Sweet Home"));
+        assertEquals("whole line", SongArt.wholeMatch("Motley Crue Home Sweet Home", "Mötley Crüe", "Home Sweet Home"));
+        // Too little of the other part, or words that belong to neither.
+        assertNull(SongArt.wholeMatch("Nine Inch Nails As", nin, song));
+        assertNull(SongArt.wholeMatch("Nine Inch Nails Live Tonight", nin, song));
+        assertNull(SongArt.wholeMatch("ils As Alive As You Need", nin, song));
+        assertNull(SongArt.wholeMatch("Nine Inch Nails", nin, song));
+    }
 }

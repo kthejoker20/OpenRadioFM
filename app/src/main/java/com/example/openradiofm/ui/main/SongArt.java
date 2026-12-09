@@ -303,26 +303,54 @@ public final class SongArt {
 
     /**
      * A text with no separator ("Motley Crue Home Sweet Home"): searched whole, and a result counts
-     * only when its artist and title are both in the text and make up most of it.
+     * when [wholeMatch] says the text names it.
      */
     private static Song searchWhole(String t) throws Exception {
         JSONArray data = query(t);
         if (data == null) return null;
-        String text = norm(t);
-        int letters = text.replace(" ", "").length();
         for (int i = 0; i < data.length(); i++) {
             JSONObject tr = data.optJSONObject(i);
             if (tr == null) continue;
             String artist = tr.optJSONObject("artist") != null ? tr.optJSONObject("artist").optString("name") : "";
             String title = tr.optString("title_short", tr.optString("title"));
-            String a = norm(artist), ti = norm(title);
-            if (a.isEmpty() || ti.isEmpty()) continue;
-            if (!(" " + text + " ").contains(" " + a + " ") || !(" " + text + " ").contains(" " + ti + " ")) continue;
-            if ((a + ti).replace(" ", "").length() < letters * 0.7) continue;
+            String how = wholeMatch(t, artist, title);
+            if (how == null) continue;
             JSONObject album = tr.optJSONObject("album");
             Song s = new Song(artist, title, album != null ? album.optString("cover_big", null) : null);
-            s.source = "whole line";
+            s.source = how;
             return s;
+        }
+        return null;
+    }
+
+    /**
+     * How a text with no separator names a search result, or null when it doesn't: "whole line" when
+     * the artist and the title are both in it and make up most of it; "cut-off line" when the text is
+     * one of them whole and the start or the end of the other, and nothing else. Some stations never
+     * send a long line whole ("Nine Inch Nails As Alive As You Need Me", "ils As Alive As You Need Me
+     * To Be"), so that song's cover would otherwise never be found.
+     */
+    static String wholeMatch(String t, String artist, String title) {
+        String text = norm(t), a = norm(artist), ti = norm(title);
+        if (text.isEmpty() || a.isEmpty() || ti.isEmpty()) return null;
+        int letters = text.replace(" ", "").length();
+        if ((" " + text + " ").contains(" " + a + " ") && (" " + text + " ").contains(" " + ti + " ")
+                && (a + ti).replace(" ", "").length() >= letters * 0.7) {
+            return "whole line";
+        }
+        String[][] orders = {{a, ti}, {ti, a}};
+        for (String[] o : orders) {
+            String full = o[0], part = o[1];
+            if (full.replace(" ", "").length() < 4) continue;
+            String rest = null;
+            if (text.startsWith(full + " ")) {
+                rest = text.substring(full.length() + 1);
+                if (!part.startsWith(rest)) rest = null;
+            } else if (text.endsWith(" " + full)) {
+                rest = text.substring(0, text.length() - full.length() - 1);
+                if (!part.endsWith(rest)) rest = null;
+            }
+            if (rest != null && rest.replace(" ", "").length() >= 3) return "cut-off line";
         }
         return null;
     }
