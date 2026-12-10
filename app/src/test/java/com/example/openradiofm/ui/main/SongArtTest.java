@@ -30,6 +30,7 @@ public class SongArtTest {
     @Test
     public void theHogsTagIsDropped() {
         song("Far Behind by CANDLEBOX on The HOG!", HOG, "CANDLEBOX", "Far Behind");
+        song("Dancing In The Street by Van Halen on MKE's Classic Rock", "Classic Rock 96-5 WKLH", "Van Halen", "Dancing In The Street");
         // A title that ends in "on" something else keeps it.
         assertEquals("Carry On Wayward Son", SongArt.clean("Carry On Wayward Son", HOG));
         assertEquals("Turn the Page on Tour by Metallica", SongArt.clean("Turn the Page on Tour by Metallica", HOG));

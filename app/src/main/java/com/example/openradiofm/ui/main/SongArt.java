@@ -90,8 +90,9 @@ public final class SongArt {
         t = t.replaceAll("(?i)\\s*[|\\-]\\s*\\d{2,3}\\.\\d\\b.*$", "");
         java.util.regex.Matcher on = java.util.regex.Pattern.compile("(?i)^(.+?)\\s+on\\s+(.{2,30})$").matcher(t);
         if (on.matches() && named(on.group(2), names)) t = on.group(1);
-        // "Song by Artist on The HOG!": a short "on …" after a "by" names the station, whatever it is.
-        t = t.replaceAll("(?i)^(.+\\sby\\s.+?)\\s+on\\s+(the\\s+)?[\\w'&.]+(\\s+[\\w'&.]+)?!?$", "$1");
+        // "Song by Artist on The HOG!", "… on MKE's Classic Rock": a short "on …" (up to four words) after a
+        // "by" names the station, whatever it is.
+        t = t.replaceAll("(?i)^(.+\\sby\\s.+?)\\s+on\\s+(the\\s+)?[\\w'&.]+(\\s+[\\w'&.]+){0,3}!?$", "$1");
         // A station's frequency tag at the end: "… 95 & 96-1 The Rock", "… 96-1 The Rock", "… 94.3 Jack FM".
         t = t.replaceAll("(?i)\\s+\\d{2,3}([.\\-]\\d)?\\s*(&|and|/)\\s*\\d{2,3}([.\\-]\\d)?\\b.*$", "");
         t = t.replaceAll("(?i)\\s+\\d{2,3}[.\\-]\\d\\b(\\s+[\\w'!&]+){0,3}\\s*$", "");
