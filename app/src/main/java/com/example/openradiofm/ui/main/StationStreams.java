@@ -17,17 +17,17 @@ import java.util.List;
 import java.util.Locale;
 
 /**
- * Personal build: finds the internet stream of the local FM station on a frequency, by its call letters.
- * Looks in iHeart's station directory (it lists most US stations, not only iHeart's own), then
- * StreamTheWorld, then Radio Browser, and keeps the leanest good stream (AAC at 48-64 kbps first, to save
- * data). The answer is remembered per frequency, so each station is looked up once. Network work: call
- * {@link #lookup} off the main thread.
+ * Personal build: finds the internet stream of the FM station on a frequency, by its call letters.
+ * Which station: the FCC's list and the car's position (anywhere in the US), else the home station table.
+ * Where its stream is: StreamTheWorld and Radio Browser first (independent of iHeart), iHeart's public
+ * directory only when neither has it; the leanest good stream wins (AAC at 48-64 kbps first, to save
+ * data). A found stream is remembered for good, by call letters, and looked up again only if it stops
+ * working. Everything here may block: call it off the main thread.
  */
 final class StationStreams {
     private static final String TAG = "StationStreams";
     private static final String PREFS = "station_streams";
     private static final String UA = "OpenRadioFM";
-    private static final long KEEP_FOUND_MS = 30L * 24 * 3600 * 1000;
     private static final long RETRY_NONE_MS = 3L * 24 * 3600 * 1000;
 
     /** A stream for one station. {@code kbps} is 0 when unknown. */
@@ -51,58 +51,90 @@ final class StationStreams {
 
     private StationStreams() {}
 
-    /** The remembered stream for {@code khz}, or null if none is known (yet). */
-    static Found cached(Context ctx, int khz) {
+    /**
+     * The call letters of the station on {@code khz} where the car is. With a position: the FCC station
+     * that can be heard here (the home table's pick when it is one of them, since that one was confirmed
+     * by its name); none heard here = null. Without a position: the home table's pick.
+     */
+    static String callFor(Context ctx, int khz, String ps, String rt) {
+        String home = OnlineLogos.callSign(ctx, khz, ps, rt);
+        android.location.Location loc = FccStations.carLocation(ctx, 8000L);
+        if (loc == null) {
+            Log.i(TAG, khz + ": no car position, home table says " + home);
+            return home;
+        }
+        List<FccStations.Station> near = FccStations.near(ctx, khz, loc.getLatitude(), loc.getLongitude());
+        Log.i(TAG, khz + String.format(java.util.Locale.US, " at %.2f,%.2f: ", loc.getLatitude(), loc.getLongitude())
+                + (near.isEmpty() ? "no station heard here" : near.get(0).call) + " (home table: " + home + ")");
+        if (near.isEmpty()) return null;
+        if (home != null) for (FccStations.Station st : near) if (st.call.equals(home)) return home;
+        return near.get(0).call;
+    }
+
+    /** The remembered stream of station {@code call}, or null if none is known (yet). Kept for good. */
+    static Found cached(Context ctx, String call) {
         try {
-            String s = prefs(ctx).getString("s_" + khz, null);
+            String s = prefs(ctx).getString("c_" + call, null);
             if (s == null) return null;
             JSONObject o = new JSONObject(s);
-            if (System.currentTimeMillis() - o.optLong("t") > KEEP_FOUND_MS) return null;
             return new Found(o.getString("url"), o.optString("codec"), o.optInt("kbps"), o.optString("src"), o.optString("call"));
         } catch (Exception e) {
             return null;
         }
     }
 
-    /** True if a recent lookup found no stream for {@code khz} (looked up again after a few days). */
-    static boolean knownNone(Context ctx, int khz) {
-        long t = prefs(ctx).getLong("none_" + khz, 0L);
+    /** True if a recent lookup found no stream for {@code call} (looked up again after a few days). */
+    static boolean knownNone(Context ctx, String call) {
+        long t = prefs(ctx).getLong("none_" + call, 0L);
         return t > 0 && System.currentTimeMillis() - t < RETRY_NONE_MS;
     }
 
-    /** Forget {@code khz}'s stream (it failed to play), so the next try looks it up again. */
-    static void forget(Context ctx, int khz) {
-        prefs(ctx).edit().remove("s_" + khz).remove("none_" + khz).apply();
+    /** Forget {@code call}'s stream (it failed to play), so the next try looks it up again. */
+    static void forget(Context ctx, String call) {
+        if (call == null) return;
+        prefs(ctx).edit().remove("c_" + call).remove("none_" + call).apply();
     }
 
-    /** Looks the station up on the internet and remembers the answer. Blocking: not on the main thread. */
-    static Found lookup(Context ctx, int khz, String ps, String rt) {
-        String call = OnlineLogos.callSign(ctx, khz, ps, rt);
-        if (call == null || call.isEmpty()) {
-            Log.i(TAG, khz + ": no station in the table");
-            return null; // not remembered as none: the table may know it later (other band / PS)
+    /** Internet on (any network). */
+    static boolean online(Context ctx) {
+        try {
+            android.net.ConnectivityManager cm = (android.net.ConnectivityManager) ctx.getSystemService(Context.CONNECTIVITY_SERVICE);
+            android.net.Network n = cm.getActiveNetwork();
+            android.net.NetworkCapabilities caps = n == null ? null : cm.getNetworkCapabilities(n);
+            return caps != null && caps.hasCapability(android.net.NetworkCapabilities.NET_CAPABILITY_INTERNET);
+        } catch (Exception e) {
+            return false;
         }
+    }
+
+    /** Looks station {@code call} up on the internet and remembers the answer. Blocking. */
+    static Found lookup(Context ctx, String call, int khz) {
         List<Found> all = new ArrayList<>();
         boolean networkOk = false;
+        Found best = null;
+        // Independent sources first; iHeart's directory only if they have nothing good.
         try {
-            all.addAll(iheart(call, khz));
+            all.addAll(streamTheWorld(call));
             networkOk = true;
         } catch (Exception e) {
-            Log.i(TAG, call + " iHeart: " + e.getClass().getSimpleName() + " " + e.getMessage());
+            Log.i(TAG, call + " StreamTheWorld: " + e.getClass().getSimpleName());
         }
-        Found best = best(all);
+        best = best(all);
         if (best == null || score(best) >= 1) {
-            try {
-                all.addAll(streamTheWorld(call));
-                networkOk = true;
-            } catch (Exception e) {
-                Log.i(TAG, call + " StreamTheWorld: " + e.getClass().getSimpleName());
-            }
             try {
                 all.addAll(radioBrowser(call, khz));
                 networkOk = true;
             } catch (Exception e) {
                 Log.i(TAG, call + " Radio Browser: " + e.getClass().getSimpleName());
+            }
+            best = best(all);
+        }
+        if (best == null || score(best) >= 1) {
+            try {
+                all.addAll(iheart(call, khz));
+                networkOk = true;
+            } catch (Exception e) {
+                Log.i(TAG, call + " iHeart: " + e.getClass().getSimpleName() + " " + e.getMessage());
             }
             best = best(all);
         }
@@ -112,11 +144,11 @@ final class StationStreams {
                 JSONObject o = new JSONObject();
                 o.put("url", best.url).put("codec", best.codec).put("kbps", best.kbps)
                         .put("src", best.source).put("call", best.call).put("t", System.currentTimeMillis());
-                ed.putString("s_" + khz, o.toString()).remove("none_" + khz);
+                ed.putString("c_" + call, o.toString()).remove("none_" + call);
             } catch (Exception ignored) {}
             Log.i(TAG, khz + " " + call + ": " + best.source + " " + best.label() + " " + best.url);
         } else if (networkOk) {
-            ed.putLong("none_" + khz, System.currentTimeMillis());
+            ed.putLong("none_" + call, System.currentTimeMillis());
             Log.i(TAG, khz + " " + call + ": no stream found");
         }
         ed.apply();
@@ -177,7 +209,8 @@ final class StationStreams {
 
     private static List<Found> streamTheWorld(String call) {
         List<Found> out = new ArrayList<>();
-        for (String mount : new String[]{call + "FMAAC", call + "FM"}) {
+        // "_SC" = the plain SHOUTcast form (audio/aacp or audio/mpeg); without it the server sends FLV.
+        for (String mount : new String[]{call + "FMAAC_SC", call + "FM_SC"}) {
             Found f = probeIcy("https://playerservices.streamtheworld.com/api/livestream-redirect/" + mount, "StreamTheWorld", call);
             if (f != null) {
                 out.add(f);

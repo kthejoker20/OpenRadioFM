@@ -58,6 +58,19 @@ final class StreamRow {
         if (row == null || status == null || button == null) return;
         sRow = new StreamRow(a, row, status, button);
         sRow.handler.post(sRow.tick);
+        askLocationOnce(a);
+    }
+
+    /** Location tells which station is on a frequency away from home: asked once; a "no" is respected. */
+    private static void askLocationOnce(MainActivity a) {
+        try {
+            if (android.os.Build.VERSION.SDK_INT < 23 || FccStations.canLocate(a)) return;
+            android.content.SharedPreferences p = a.getSharedPreferences("station_streams", android.content.Context.MODE_PRIVATE);
+            if (p.getBoolean("asked_location", false)) return;
+            p.edit().putBoolean("asked_location", true).apply();
+            a.requestPermissions(new String[]{android.Manifest.permission.ACCESS_FINE_LOCATION,
+                    android.Manifest.permission.ACCESS_COARSE_LOCATION}, 7301);
+        } catch (Exception ignored) {}
     }
 
     /** The LIVE icon and the row's button do the same thing. */
@@ -71,7 +84,7 @@ final class StreamRow {
     static void urlFailed(MainActivity a) {
         StreamRow r = sRow;
         if (r == null || r.a != a) return;
-        if (r.khz > 0) StationStreams.forget(a, r.khz);
+        if (r.found != null) StationStreams.forget(a, r.found.call);
         r.found = null;
         r.lookedUp = false;
         r.settledAt = SystemClock.elapsedRealtime();
@@ -101,24 +114,28 @@ final class StreamRow {
         }
         if (!fm || lookedUp || SystemClock.elapsedRealtime() - settledAt < SETTLE_MS) return;
         lookedUp = true;
-        StationStreams.Found c = StationStreams.cached(a, khz);
-        if (c != null) {
-            found = c;
-            return;
-        }
-        if (StationStreams.knownNone(a, khz)) return;
-        if (!StreamingUiCoordinator.isInternetReachable(a)) {
-            lookedUp = false; // no internet now: try again in about 30 s
-            settledAt = SystemClock.elapsedRealtime() + 28_000L;
-            return;
-        }
         final int want = khz;
         final String ps = a.mLastPs;
         final android.content.Context app = a.getApplicationContext();
         AppIoExecutor.execute(() -> {
-            StationStreams.Found f = StationStreams.lookup(app, want, ps, null);
+            // Which station (FCC list + position, or the home table), then its remembered stream, then
+            // the internet - only when nothing is remembered, not recently found missing, and online.
+            String call = StationStreams.callFor(app, want, ps, null);
+            StationStreams.Found f = call == null ? null : StationStreams.cached(app, call);
+            boolean retryLater = false;
+            if (f == null && call != null && !StationStreams.knownNone(app, call)) {
+                if (StationStreams.online(app)) f = StationStreams.lookup(app, call, want);
+                else retryLater = true;
+            }
+            final StationStreams.Found ff = f;
+            final boolean again = retryLater;
             handler.post(() -> {
-                if (want == khz) found = f;
+                if (want != khz) return;
+                found = ff;
+                if (again) { // no internet now: try again in about 30 s
+                    lookedUp = false;
+                    settledAt = SystemClock.elapsedRealtime() + 28_000L;
+                }
             });
         });
     }

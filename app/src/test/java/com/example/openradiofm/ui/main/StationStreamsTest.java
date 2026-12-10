@@ -34,4 +34,13 @@ public class StationStreamsTest {
         assertEquals("0.4 MB", StreamRow.megabytes(400_000));
         assertEquals("29 MB", StreamRow.megabytes(29_000_000));
     }
+
+    @Test
+    public void fccDistanceAndReach() {
+        // Milwaukee to Chicago is about 130 km.
+        double d = FccStations.km(43.04, -87.91, 41.88, -87.63);
+        assertTrue(d > 120 && d < 140);
+        assertTrue(FccStations.reachKm("C") > FccStations.reachKm("B"));
+        assertTrue(FccStations.reachKm("B") > FccStations.reachKm("A"));
+    }
 }
