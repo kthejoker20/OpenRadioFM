@@ -16,7 +16,7 @@ import java.util.Locale;
  * the Recent button on the main screen (see {@link StereoPanel}).
  */
 public final class SongHistory {
-    public static final int MAX = 5;
+    public static final int MAX = 30;
     private static final String PREFS = "song_history";
     private static final String KEY = "songs";
 

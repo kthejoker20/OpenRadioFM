@@ -23,11 +23,15 @@ import java.util.Date;
 import java.util.List;
 
 /**
- * Personal build: the Recent button's window: the last five songs the radio identified, newest
- * first, each with its cover, title, artist, station and time. Tap anywhere outside or Close to shut it.
+ * Personal build: the Recent button's window: the last 30 songs the radio identified, newest
+ * first, each with its cover, title, artist, station and time. The window stays the size of five
+ * songs; the list scrolls up and down. Tap anywhere outside or Close to shut it.
  */
 public final class RecentSongsDialog {
     private RecentSongsDialog() {}
+
+    /** Rows shown at once, and one row's height: 64 dp cover + 6 dp above and below. */
+    private static final int VISIBLE_ROWS = 5, ROW_DP = 76;
 
     public static void show(Activity activity) {
         if (activity == null || activity.isFinishing()) return;
@@ -54,6 +58,9 @@ public final class RecentSongsDialog {
             empty.setPadding(0, dp(activity, 8), 0, dp(activity, 16));
             root.addView(empty);
         }
+        // The songs scroll inside a window as tall as five of them (the size it always had).
+        LinearLayout list = new LinearLayout(activity);
+        list.setOrientation(LinearLayout.VERTICAL);
         for (SongHistory.Entry e : songs) {
             LinearLayout row = new LinearLayout(activity);
             row.setOrientation(LinearLayout.HORIZONTAL);
@@ -92,7 +99,18 @@ public final class RecentSongsDialog {
             TextView time = text(activity, e.at > 0 ? clock.format(new Date(e.at)) : "", 17, Color.rgb(170, 175, 182), false);
             time.setPadding(dp(activity, 12), 0, 0, 0);
             row.addView(time);
-            root.addView(row);
+            list.addView(row);
+        }
+        if (!songs.isEmpty()) {
+            android.widget.ScrollView scroll = new android.widget.ScrollView(activity);
+            scroll.setScrollbarFadingEnabled(false); // the bar stays visible: there is more below
+            scroll.setVerticalScrollBarEnabled(songs.size() > VISIBLE_ROWS);
+            scroll.setOverScrollMode(android.view.View.OVER_SCROLL_NEVER);
+            scroll.addView(list);
+            int rows = Math.min(songs.size(), VISIBLE_ROWS);
+            scroll.setLayoutParams(new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
+                    rows * dp(activity, ROW_DP)));
+            root.addView(scroll);
         }
 
         TextView close = text(activity, activity.getString(R.string.recent_songs_close), 20, Color.rgb(120, 170, 255), true);
