@@ -107,6 +107,8 @@ public class ScanManager {
     private int mNextAutoPresetSlot = 0;
     /** Memorias escritas en disco durante esta sesión (puede abarcar FM1+FM2+FM3). */
     private int mTotalAutoScanPresetsSaved = 0;
+    /** Personal build: the band this auto scan fills (the one on screen when it started). */
+    private int mAutoScanBand = -1;
     /** Saves scheduled (hold window) but not yet written, for this session. Counted in the finish toast. */
     private int mPendingAutoSaves = 0;
     /** true = AutoScan usa seekUp periódico (lento); no llamar engine.scan() ni stopScan() OEM. */
@@ -299,7 +301,9 @@ public class ScanManager {
                 applyQs6AutoScanOemPath(false);
                 mAutoOverwritePresets = false;
                 mIsScanning = false;
-                // User stop: new session id so saves still in their hold window are dropped.
+                // User stop: keep the stations already saved, clear the old ones after them (only if any
+                // were saved), then a new session id so saves still in their hold window are dropped.
+                clearLeftoverPresets(mTotalAutoScanPresetsSaved);
                 mAutoScanSessionId++;
                 mPendingAutoSaves = 0;
                 mSuppressOemScanTrueUntilFalse = false;
@@ -383,18 +387,10 @@ public class ScanManager {
         mCapturedList.clear();
         mPendingByKey.clear();
 
-        switchUiAndHardwareToFm1ForAutoscan();
-
-        // Limpiar presets 1-18 de FM1 antes de empezar (siempre banda 0).
-        try {
-            if (mActivity.mPresetManager != null) {
-                final int band = mActivity.mCurrentBand;
-                for (int i = 0; i < MAX_RESULTS; i++) {
-                    mActivity.mPresetManager.savePreset(band, i, 0, "");
-                }
-                mActivity.refreshPresetButtons();
-            }
-        } catch (Exception ignored) {}
+        // Personal build: scan the band on screen (FM2 fills FM2), not always FM1, and do not erase its
+        // presets up front: new stations overwrite slots 1, 2, 3... as they are found, and the old ones
+        // left over are cleared only once the scan has found at least one (clearLeftoverPresets).
+        mAutoScanBand = mActivity.mCurrentBand;
 
         try {
             mIsScanning = true;
@@ -465,6 +461,8 @@ public class ScanManager {
         // Saves still in their hold window land after this point; count them too.
         int saved = mTotalAutoScanPresetsSaved + mPendingAutoSaves;
         if (saved <= 0) saved = mNextAutoPresetSlot;
+        // Slots below mNextAutoPresetSlot are saved or about to be (hold window); clear the rest.
+        clearLeftoverPresets(mNextAutoPresetSlot);
         mActivity.showToast(mActivity.getString(R.string.toast_autoscan_finished, saved));
         try { com.example.openradiofm.utils.RadioActivityFileLogger.logBasic(mActivity, "SCAN", "finishSlowAutoScan saved=" + saved); } catch (Exception ignored) {}
         tuneToFirstAvailablePresetAfterAutoscan();
@@ -650,7 +648,24 @@ public class ScanManager {
      * QS6: {@link QS6Engine#tuneWithBand(int, int)}. K706/MT8163/MTK8259: un {@code bandCycle()} + sintonía 87,5 MHz.
      * Jancar (una sola FM en UI) y otros: no aplica.
      */
+    /** Personal build: an auto scan fills only the band it started on; it never spills into the next band. */
+    private static final boolean SPILL_TO_NEXT_BAND = false;
+
+    /** Old presets of the scanned band from slot {@code from} on are cleared, but only if the scan saved one. */
+    private void clearLeftoverPresets(int from) {
+        if (from <= 0 || mAutoScanBand < 0 || mActivity == null || mActivity.mPresetManager == null) return;
+        try {
+            for (int i = from; i < MAX_RESULTS; i++) {
+                mActivity.mPresetManager.savePreset(mAutoScanBand, i, 0, "");
+            }
+            mActivity.refreshPresetButtons();
+            com.example.openradiofm.utils.RadioActivityFileLogger.logBasic(mActivity, "SCAN",
+                    "cleared old presets band=" + mAutoScanBand + " from slot " + (from + 1));
+        } catch (Exception ignored) {}
+    }
+
     private boolean tryContinueAutoScanOnNextFmBand() {
+        if (!SPILL_TO_NEXT_BAND) return false;
         if (!mSlowSeekAutoScan || !mAutoOverwritePresets) return false;
         if (mActivity == null || mActivity.mEngine == null) return false;
         if (mActivity.mEngine instanceof JancarIviEngine) return false;
@@ -765,44 +780,6 @@ public class ScanManager {
     /** FM1/FM2/FM3 en UI (0..2); AM y otras bandas no usan límite 108 MHz. */
     private boolean isFmBandUi() {
         return mActivity != null && mActivity.mCurrentBand >= 0 && mActivity.mCurrentBand <= 2;
-    }
-
-    /**
-     * AutoScan por sobrescritura siempre usa FM1 primero: alinear hardware y {@link MainActivity#mCurrentBand}
-     * antes de borrar memorias y barrer.
-     */
-    private void switchUiAndHardwareToFm1ForAutoscan() {
-        if (mActivity == null || mActivity.mEngine == null) return;
-        if (!isFmBandUi()) return;
-        try {
-            if (mActivity.mEngine instanceof JancarIviEngine) {
-                mActivity.mCurrentBand = 0;
-                mActivity.refreshPresetButtons();
-                return;
-            }
-            if (mActivity.mEngine instanceof QS6Engine) {
-                ((QS6Engine) mActivity.mEngine).tuneWithBand(FM_BAND_START_KHZ, 0);
-                mActivity.mCurrentBand = 0;
-                mActivity.refreshPresetButtons();
-                return;
-            }
-            for (int i = 0; i < 6; i++) {
-                int b = mActivity.mEngine.getCurrentBand();
-                if (b >= 0 && b <= 2) {
-                    mActivity.mCurrentBand = b;
-                    if (b == 0) {
-                        mActivity.mEngine.tune(FM_BAND_START_KHZ);
-                        mActivity.refreshPresetButtons();
-                        return;
-                    }
-                }
-                mActivity.mEngine.bandCycle();
-            }
-            mActivity.mCurrentBand = 0;
-            mActivity.mEngine.tune(FM_BAND_START_KHZ);
-            mActivity.refreshPresetButtons();
-        } catch (Exception ignored) {
-        }
     }
 
     private int normalizeKey(int freqKhz) {
