@@ -338,7 +338,7 @@
                 android:layout_marginEnd="0dp"
                 android:text=""
                 android:textColor="@color/white"
-                android:textSize="18sp"
+                android:textSize="30sp"
                 android:textStyle="bold"
                 android:gravity="start|center_vertical"
                 android:singleLine="true"
@@ -347,7 +347,8 @@
                 android:scrollHorizontally="true"
                 android:focusable="true"
                 android:focusableInTouchMode="true"
-                android:translationY="4dp"
+                android:translationY="0dp"
+                android:includeFontPadding="false"
                 android:visibility="gone" />
         </LinearLayout>
     
