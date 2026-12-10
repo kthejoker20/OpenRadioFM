@@ -204,6 +204,8 @@ public class RadioMediaService extends MediaBrowserServiceCompat {
 
     // Estado OEM para restaurar tras pérdidas de foco en K706
     private boolean mUserPaused = false;
+    /** Personal build: startForeground already called for MT8163 FM (cleared whenever it leaves). */
+    private boolean mMt8163InForeground = false;
     private boolean mWasPlayingBeforeFocusLoss = false;
     
     // V2.6: State guards for notification to avoid Binder flood
@@ -657,7 +659,7 @@ public class RadioMediaService extends MediaBrowserServiceCompat {
                     && mRadioServiceController.isSteeringWheelMediaBridgeMode()
                     && !mUserPaused && mIsPlaying;
             if (!mIsPlaying && !steeringKeepFg) {
-                stopForeground(false); // mantener notificación visible
+                leaveForegroundUnlessMt8163Fm(); // mantener notificación visible
             }
         } catch (Exception e) {
             // Fallback: al menos publicar notificación
@@ -804,7 +806,7 @@ public class RadioMediaService extends MediaBrowserServiceCompat {
             mIsPlaying = false;
             applyOemStreamingHandoffPlaybackState();
             try {
-                stopForeground(false);
+                leaveForegroundUnlessMt8163Fm();
             } catch (Exception ignored) {}
             ensureNotificationVisible();
         } catch (Exception e) {
@@ -1074,6 +1076,7 @@ public class RadioMediaService extends MediaBrowserServiceCompat {
         // Salimos del modo foreground, pero mantenemos la notificación visible (paused)
         try {
             stopForeground(false);
+            mMt8163InForeground = false;
         } catch (Exception ignored) {}
         updateNotification();
         ensureNotificationVisible();
@@ -1549,6 +1552,12 @@ public class RadioMediaService extends MediaBrowserServiceCompat {
         }
         try {
             mNotificationManager.notify(NOTIFICATION_ID, buildNotification(getSafeTitle(), getSafeArtist(), getSafeLogo()));
+            // MT8163: once the engine is up and FM is on, be (or stay) a foreground service.
+            if (keepForegroundForMt8163Fm() && !mMt8163InForeground) {
+                startForeground(NOTIFICATION_ID, buildNotification(getSafeTitle(), getSafeArtist(), getSafeLogo()));
+                mMt8163InForeground = true;
+                Log.i(TAG, "MT8163: FM on, service kept in the foreground");
+            }
         } catch (Exception e) {
             Log.w(TAG, "No se pudo publicar notificación", e);
         }
@@ -2889,6 +2898,32 @@ public class RadioMediaService extends MediaBrowserServiceCompat {
         }
     }
 
+    /**
+     * Personal build (MT8163): the stereo's own radio service plays the FM, so this app never "plays"
+     * in Android's eyes; left in the background it was stopped after a minute ("app idle") and then
+     * killed, and CarLink's bar and the notification lost the station and song. While FM is on (not
+     * paused by the user) the service stays in the foreground.
+     */
+    private boolean keepForegroundForMt8163Fm() {
+        try {
+            return !mUserPaused && mEngine != null && "MT8163".equals(mEngine.getEngineName());
+        } catch (Exception e) {
+            return false;
+        }
+    }
+
+    /** {@code stopForeground(false)}, except while MT8163 FM is on (see {@link #keepForegroundForMt8163Fm}). */
+    private void leaveForegroundUnlessMt8163Fm() {
+        if (keepForegroundForMt8163Fm()) {
+            try {
+                startForeground(NOTIFICATION_ID, buildNotification(getSafeTitle(), getSafeArtist(), getSafeLogo()));
+            } catch (Exception ignored) {}
+            return;
+        }
+        mMt8163InForeground = false;
+        stopForeground(false);
+    }
+
     private boolean isQs6EngineActive() {
         try {
             if (mEngine != null) {
@@ -3131,6 +3166,7 @@ public class RadioMediaService extends MediaBrowserServiceCompat {
         abandonQs6ServiceAudioFocus();
         try {
             stopForeground(true);
+            mMt8163InForeground = false;
         } catch (Exception ignored) {}
 
         try {
