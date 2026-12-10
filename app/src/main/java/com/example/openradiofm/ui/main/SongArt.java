@@ -35,7 +35,7 @@ public final class SongArt {
         /** Album cover, or the artist's photo; null when nothing matched. */
         public final String artUrl;
 
-        Song(String artist, String title, String artUrl) {
+        public Song(String artist, String title, String artUrl) {
             this.artist = artist;
             this.title = title;
             this.artUrl = artUrl;
@@ -73,6 +73,15 @@ public final class SongArt {
      * A radio text still arriving: the stereo fills it in pieces, leaving a run of spaces (or
      * stray control characters) where a piece hasn't come yet ("Motl          ome").
      */
+    /**
+     * Personal build: [radioText] with its holes closed (runs of spaces, stray control characters):
+     * for a text the stereo never finished filling in, looked up as it is after a while.
+     */
+    public static String closeGaps(String radioText) {
+        if (radioText == null) return "";
+        return radioText.replaceAll("[\\p{Cntrl}\\uFFFD]", " ").replaceAll("\\s{2,}", " ").trim();
+    }
+
     public static boolean incomplete(String radioText) {
         if (radioText == null) return true;
         String t = radioText.trim();

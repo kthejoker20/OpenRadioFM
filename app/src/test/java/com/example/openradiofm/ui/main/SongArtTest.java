@@ -162,4 +162,13 @@ public class SongArtTest {
         assertTrue(SongArt.songShaped("Tonight - Cole Swindell", ""));
         assertFalse(SongArt.songShaped("Madison's Solid Rock 94.1 JJO", "Solid Rock JJO"));
     }
+
+    @Test public void gapsAreClosed() {
+        String rt = "My Own Worst Enemy by LIT on      HOG";
+        assertTrue(SongArt.incomplete(rt));
+        String closed = SongArt.closeGaps(rt);
+        assertEquals("My Own Worst Enemy by LIT on HOG", closed);
+        assertFalse(SongArt.incomplete(closed));
+        assertEquals("Far Behind by CANDLEBOX", SongArt.closeGaps("Far Behind by CANDLEBOX"));
+    }
 }

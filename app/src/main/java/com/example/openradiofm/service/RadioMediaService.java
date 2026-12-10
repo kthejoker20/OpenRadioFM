@@ -157,6 +157,23 @@ public class RadioMediaService extends MediaBrowserServiceCompat {
     /** Personal build: the cover sent to CarLink, and when, for OpenRadioFM's own background (same process). */
     public static volatile String sNowPlayingCover;
     public static volatile int sNowPlayingFreq;
+    /** Personal build: the song the service found, for the radio screen (whichever lookup is first). */
+    public static volatile String sNowPlayingArtist, sNowPlayingSong;
+    /** Personal build: a song stays this long through other text mid-song (an ad), then clears. */
+    private static final long SONG_HOLD_MS = 30_000L;
+    /** Personal build: a text the stereo never finishes filling in is looked up with its holes closed after this. */
+    private static final long RT_GAP_MS = 6_000L;
+    private final Runnable mNpClearSong = () -> {
+        mNpArtist = null; mNpSong = null; mNpCoverUrl = null;
+        emitNowPlaying();
+    };
+
+    /** Personal build: the song goes after SONG_HOLD_MS unless another is found first. */
+    private void clearSongLater() {
+        mMainHandler.removeCallbacks(mNpClearSong);
+        if (mNpArtist == null && mNpSong == null && mNpCoverUrl == null) return;
+        mMainHandler.postDelayed(mNpClearSong, SONG_HOLD_MS);
+    }
     private volatile int mNpSignalBars = 0;
     private volatile String mNpLookedUpRt = null;
     /** Personal build: the radio text was an ad or an unmatched song line: not sent to CarLink. */
@@ -1588,6 +1605,8 @@ public class RadioMediaService extends MediaBrowserServiceCompat {
             i.putExtra("cover", mNpCoverUrl == null ? "" : mNpCoverUrl);
             String before = sNowPlayingCover;
             sNowPlayingCover = mNpCoverUrl;
+            sNowPlayingArtist = mNpArtist;
+            sNowPlayingSong = mNpSong;
             sNowPlayingFreq = mNpFreqKhz;
             if (mNpCoverUrl == null ? before != null : !mNpCoverUrl.equals(before)) {
                 com.example.openradiofm.ui.main.Forensics.log("SERVICE", "cover sent to CarLink -> " + mNpCoverUrl
@@ -1678,7 +1697,7 @@ public class RadioMediaService extends MediaBrowserServiceCompat {
      */
     private void maybeLookupSong(String rt, String station) {
         final String text = rt == null ? "" : rt.trim();
-        if (text.equals(mNpLookedUpRt)) return; // already resolving / resolved this text
+        if (text.equals(mNpLookedUpRt) || com.example.openradiofm.ui.main.SongArt.closeGaps(text).equals(mNpLookedUpRt)) return; // already resolving / resolved this text
         if (text.equals(mNpSettlingRt)) return;  // already waiting for it to settle
         // The stereo sends the text a few letters at a time, mixing the old song with the new: look it up
         // only once it has stayed the same for RT_SETTLE_MS (the song shown meanwhile stays up).
@@ -1694,11 +1713,18 @@ public class RadioMediaService extends MediaBrowserServiceCompat {
     private void lookupSettledSong(String text, String station) {
         mNpRtHidden = false;
         if (text.isEmpty() || com.example.openradiofm.ui.main.SongArt.incomplete(text)) {
-            if (mNpArtist != null || mNpSong != null || mNpCoverUrl != null) {
-                mNpArtist = null; mNpSong = null; mNpCoverUrl = null;
-            }
+            // Personal build: the song stays a while (ads mid-song); a text with holes that never fill in
+            // is looked up with them closed once it has stayed the same for RT_GAP_MS.
+            clearSongLater();
             mNpLookedUpRt = null;
             emitNowPlaying();
+            if (!text.isEmpty()) {
+                mMainHandler.postDelayed(() -> {
+                    if (text.equals(mNpRt == null ? "" : mNpRt.trim()) && mNpLookedUpRt == null) {
+                        lookupSettledSong(com.example.openradiofm.ui.main.SongArt.closeGaps(text), station);
+                    }
+                }, RT_GAP_MS);
+            }
             return;
         }
         mNpLookedUpRt = text;
@@ -1709,7 +1735,8 @@ public class RadioMediaService extends MediaBrowserServiceCompat {
             com.example.openradiofm.ui.main.SongArt.lookup(text, names,
                     (radioText, song) -> {
                         // Ignore a stale result if the radio text has moved on.
-                        if (radioText == null || !radioText.trim().equals(mNpRt == null ? "" : mNpRt.trim())) {
+                        if (radioText == null || !com.example.openradiofm.ui.main.SongArt.closeGaps(radioText)
+                                .equals(com.example.openradiofm.ui.main.SongArt.closeGaps(mNpRt))) {
                             if (song != null) com.example.openradiofm.ui.main.SongArt.note("SONG result came after the text moved on: "
                                     + song.artist + " / " + song.title);
                             return;
@@ -1717,19 +1744,20 @@ public class RadioMediaService extends MediaBrowserServiceCompat {
                         if (song == null && com.example.openradiofm.ui.main.SongArt.failedRecently(radioText, names)) {
                             // No data for a moment: try this song again while it is still on, instead of never.
                             mMainHandler.postDelayed(() -> {
-                                if (text.equals(mNpLookedUpRt) && text.equals(mNpRt == null ? "" : mNpRt.trim())) {
+                                if (text.equals(mNpLookedUpRt) && text.equals(com.example.openradiofm.ui.main.SongArt.closeGaps(mNpRt))) {
                                     com.example.openradiofm.ui.main.SongArt.note("SONG retrying after a failed lookup: " + text);
                                     lookupSettledSong(text, station);
                                 }
                             }, com.example.openradiofm.ui.main.SongArt.retryMillis() + 500);
                         }
                         if (song == null) {
-                            mNpArtist = null; mNpSong = null; mNpCoverUrl = null;
+                            clearSongLater(); // stays a while: the station may be showing an ad mid-song
                             // No song matched: an ad or a garbled song line stays off CarLink's bar
                             // (the station shows instead); other text (a show's name) still shows.
                             mNpRtHidden = com.example.openradiofm.ui.main.SongArt.adLike(radioText)
                                     || com.example.openradiofm.ui.main.SongArt.songShaped(radioText, names);
                         } else {
+                            mMainHandler.removeCallbacks(mNpClearSong);
                             mNpArtist = song.artist;
                             mNpSong = song.title;
                             mNpCoverUrl = song.artUrl;
@@ -1864,7 +1892,13 @@ public class RadioMediaService extends MediaBrowserServiceCompat {
 
             // Personal build: feed CarLink's floating panel.
             try {
-                mNpFreqKhz = (live != null && live.freqKhz > 0) ? live.freqKhz : freqKhz;
+                int newFreq = (live != null && live.freqKhz > 0) ? live.freqKhz : freqKhz;
+                if (newFreq != mNpFreqKhz) {
+                    // Another station: the last one's song goes at once (no hold).
+                    mMainHandler.removeCallbacks(mNpClearSong);
+                    mNpArtist = null; mNpSong = null; mNpCoverUrl = null;
+                }
+                mNpFreqKhz = newFreq;
                 com.example.openradiofm.ui.main.OnlineLogos.noteHeard(this, mNpFreqKhz,
                         live != null ? live.rdsName : null, rt);
                 mNpPs = live != null ? live.rdsName : null;

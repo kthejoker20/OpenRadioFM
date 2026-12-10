@@ -216,6 +216,13 @@ public final class StereoPanel {
     private final PsScroll mScroll = new PsScroll();
     /** How long a text must stay the same before it is looked up. */
     private static final long STABLE_MS = 3_000;
+    /** A text with holes the stereo never fills in is looked up with them closed after this long. */
+    private static final long GAP_MS = 6_000;
+    /** The song shown stays through this long of other text (the station switching to an ad mid-song). */
+    private static final long HOLD_MS = 30_000;
+    /** The last song shown, and when it was last current. */
+    private SongArt.Song mHeld;
+    private long mHeldAt;
 
     /** The branding and call signs of the stations on [freq] near here, for dropping "on The HOG!". */
     private String stationNames(int freq) {
@@ -241,6 +248,7 @@ public final class StereoPanel {
             mPending = "";
             mPsLine = "";
             mPsLineAt = 0;
+            mHeld = null;
             mCover = null;
             mRtAt = 0;
             mScroll.reset();
@@ -278,8 +286,11 @@ public final class StereoPanel {
             mPending = candidate;
             mPendingSince = now;
         }
-        if (!candidate.isEmpty() && !candidate.equals(mSongText) && now - mPendingSince >= STABLE_MS
-                && !SongArt.incomplete(candidate)) {
+        // A text whose holes never fill in (The HOG leaves some) is looked up with them closed after GAP_MS.
+        String settled = !SongArt.incomplete(candidate) ? candidate
+                : now - mPendingSince >= GAP_MS ? SongArt.closeGaps(candidate) : "";
+        if (!settled.isEmpty() && !settled.equals(mSongText) && now - mPendingSince >= STABLE_MS) {
+            candidate = settled;
             mSongText = candidate;
             mSong = null;
             final int forFreq = freq;
@@ -292,10 +303,28 @@ public final class StereoPanel {
         }
         String text = mSongText;
 
+        // The song: this screen's lookup, else the service's (the one CarLink shows; whichever is first),
+        // else the last one for HOLD_MS while the station shows something else mid-song.
+        String serviceArtist = com.example.openradiofm.service.RadioMediaService.sNowPlayingArtist;
+        boolean serviceHere = com.example.openradiofm.service.RadioMediaService.sNowPlayingFreq == freq
+                && serviceArtist != null && !serviceArtist.isEmpty();
+        SongArt.Song shown = mSong != null ? mSong
+                : serviceHere ? new SongArt.Song(serviceArtist, String.valueOf(com.example.openradiofm.service.RadioMediaService.sNowPlayingSong),
+                        com.example.openradiofm.service.RadioMediaService.sNowPlayingCover)
+                : null;
+        if (shown != null) {
+            // The service holds its own song; holding it here too would double the wait.
+            mHeld = shown;
+            mHeldAt = mSong != null ? now : 0;
+        } else if (mHeld != null && now - mHeldAt < HOLD_MS) {
+            shown = mHeld;
+        } else {
+            mHeld = null;
+        }
         String artist, title;
-        if (mSong != null) {
-            artist = mSong.artist;
-            title = mSong.title;
+        if (shown != null) {
+            artist = shown.artist;
+            title = shown.title;
         } else {
             // No song matched: a song-shaped line is shown as sent; ads, show promos and slogans are not
             // (the driver asked).
@@ -319,16 +348,14 @@ public final class StereoPanel {
         // The cover CarLink gets (the service's lookup, which is quicker than this box's) comes first, then
         // this box's own; an artist's photo counts too, as on CarLink.
         String service = com.example.openradiofm.service.RadioMediaService.sNowPlayingCover;
-        if (service != null && !service.isEmpty()
-                && com.example.openradiofm.service.RadioMediaService.sNowPlayingFreq == freq) {
+        if (mSong == null && serviceHere && service != null && !service.isEmpty()) {
             mCover = service;
             mCoverAt = now;
-        } else if (mSong != null) {
-            mCover = mSong.artUrl; // a song with no picture at all: the station's logo
+        } else if (shown != null) {
+            mCover = shown.artUrl; // a song with no picture at all: the station's logo
             mCoverAt = now;
         } else {
-            // Between songs (no artist and song shown) the cover goes too, until the next song is found
-            // (the driver asked; it used to stay up to 8 minutes).
+            // Between songs (no artist and song shown) the cover goes too, until the next song is found.
             mCover = null;
         }
         String cover = mCover;
