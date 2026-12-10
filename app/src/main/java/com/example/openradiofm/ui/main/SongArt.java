@@ -74,12 +74,36 @@ public final class SongArt {
      * stray control characters) where a piece hasn't come yet ("Motl          ome").
      */
     /**
-     * Personal build: [radioText] with its holes closed (runs of spaces, stray control characters):
-     * for a text the stereo never finished filling in, looked up as it is after a while.
+     * Personal build: what of a text with holes can be looked up: the part before the first hole, when
+     * it ends where the station's own tag starts ("My Own Worst Enemy by LIT on      HOG" gives
+     * "My Own Worst Enemy by LIT"); "" when the hole is inside the song ("Through Glass by Sto    our")
+     * or the rest is pieces (a weak signal). A text without holes is returned as it is.
      */
     public static String closeGaps(String radioText) {
         if (radioText == null) return "";
-        return radioText.replaceAll("[\\p{Cntrl}\\uFFFD]", " ").replaceAll("\\s{2,}", " ").trim();
+        String t = radioText.trim();
+        if (!incomplete(t)) return t;
+        String before = t.split("[\\p{Cntrl}\\uFFFD]| {3,}", 2)[0].trim();
+        String cut = before.replaceFirst("(?i)\\s+(on|-)$", "");
+        if (cut.equals(before) || split(clean(cut, "")) == null) return "";
+        return cut;
+    }
+
+    /**
+     * Personal build: the song part of "Station - Song - Artist", where some stations change the front
+     * every second ("BIG FM - …", "95.7 BIG FM - …", "Milwaukee's - …") while the song stays the same.
+     */
+    public static String songCore(String radioText) {
+        if (radioText == null) return "";
+        String t = radioText.trim();
+        String[] p = t.split("\\s+-\\s+");
+        if (p.length < 3 || p[p.length - 2].trim().isEmpty() || p[p.length - 1].trim().isEmpty()) return t;
+        return p[p.length - 2].trim() + " - " + p[p.length - 1].trim();
+    }
+
+    /** Personal build: what a text is looked up as, now ("" for nothing yet): see closeGaps and songCore. */
+    public static String settled(String radioText) {
+        return incomplete(radioText) ? closeGaps(radioText) : songCore(radioText);
     }
 
     public static boolean incomplete(String radioText) {
@@ -133,7 +157,7 @@ public final class SongArt {
         String l = " " + radioText.toLowerCase(Locale.ROOT).replaceAll("\\s+", " ") + " ";
         if (l.contains("http") || l.contains("www") || l.matches(".*\\.(com|net|org|fm)\\b.*")) return true;
         if (radioText.replaceAll("[^0-9]", "").length() >= 7) return true;
-        return l.matches(".*\\b(injured|injury|attorneys?|lawyers?|law firm|law|visit|download|call now|call today|"
+        return l.matches(".*\\b(injured|injury|attorneys?|lawyers?|law firm|visit|download|call now|call today|"
                 + "sale|discount|sponsored|presented by|weekdays|mornings|tickets|win|enter to|shop|merch|donate|vip|giveaway|contest)\\b.*");
     }
 
@@ -251,6 +275,12 @@ public final class SongArt {
     public static void lookup(String radioText, String names, Listener listener) {
         final String t = clean(radioText, names);
         final String[] parts = garbled(t) ? null : split(t);
+        if (adLike(radioText)) {
+            // Personal build: an ad is never looked up (an ad "by Injured? Gruber Law" got a band's photo).
+            Forensics.log("SONG", "ad (no lookup): " + t);
+            listener.onSong(radioText, null);
+            return;
+        }
         if (parts == null && (garbled(t) || !couldBeSong(t))) {
             Forensics.log("SONG", "not a song (no lookup): " + t);
             listener.onSong(radioText, null);

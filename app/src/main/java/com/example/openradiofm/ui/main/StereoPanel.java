@@ -283,12 +283,15 @@ public final class StereoPanel {
         }
         // The stereo fills the text in pieces over a few seconds: look it up only once it has stayed
         // the same for a while and has no holes left.
-        if (!candidate.equals(mPending)) {
-            mPending = candidate;
+        // Only the song part counts ("BIG FM - Open Arms - Journey" whose front changes every second).
+        String steady = SongArt.incomplete(candidate) ? candidate : SongArt.songCore(candidate);
+        if (!steady.equals(mPending)) {
+            mPending = steady;
             mPendingSince = now;
         }
-        // A text whose holes never fill in (The HOG leaves some) is looked up with them closed after GAP_MS.
-        String settled = !SongArt.incomplete(candidate) ? candidate
+        // A text whose holes never fill in (The HOG leaves some) is looked up without the station's tag
+        // after GAP_MS, when the song part is whole.
+        String settled = !SongArt.incomplete(candidate) ? steady
                 : now - mPendingSince >= GAP_MS ? SongArt.closeGaps(candidate) : "";
         if (!settled.isEmpty() && !settled.equals(mSongText) && now - mPendingSince >= STABLE_MS) {
             candidate = settled;

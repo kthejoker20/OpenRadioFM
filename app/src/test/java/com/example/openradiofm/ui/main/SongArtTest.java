@@ -166,9 +166,19 @@ public class SongArtTest {
     @Test public void gapsAreClosed() {
         String rt = "My Own Worst Enemy by LIT on      HOG";
         assertTrue(SongArt.incomplete(rt));
-        String closed = SongArt.closeGaps(rt);
-        assertEquals("My Own Worst Enemy by LIT on HOG", closed);
-        assertFalse(SongArt.incomplete(closed));
+        assertEquals("My Own Worst Enemy by LIT", SongArt.closeGaps(rt));
+        assertEquals("", SongArt.closeGaps("Through Glass by Sto      our on The HOG!"));
+        assertEquals("", SongArt.closeGaps("istm        is Presl"));
+        assertEquals("", SongArt.closeGaps("Danc        he Street by Van Halen on MKE's Classic Rock"));
         assertEquals("Far Behind by CANDLEBOX", SongArt.closeGaps("Far Behind by CANDLEBOX"));
+    }
+
+    @Test public void rotatingFrontKeepsTheSong() {
+        assertEquals("Open Arms - Journey", SongArt.songCore("BIG FM - Open Arms - Journey"));
+        assertEquals("Open Arms - Journey", SongArt.songCore("95.7 BIG FM - Open Arms - Journey"));
+        assertEquals("Open Arms - Journey", SongArt.songCore("Milwaukee's - Open Arms - Journey"));
+        assertEquals("Red Red Wine - Ub40", SongArt.songCore("Red Red Wine - Ub40"));
+        assertTrue(SongArt.adLike("One Call...That's All! by Injured? Gruber Law"));
+        assertFalse(SongArt.adLike("I Fought The Law by The Clash"));
     }
 }

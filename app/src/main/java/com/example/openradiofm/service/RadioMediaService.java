@@ -197,7 +197,7 @@ public class RadioMediaService extends MediaBrowserServiceCompat {
     /** Personal build: the radio text waiting to settle before its song is looked up. */
     private String mNpSettlingRt = null;
     /** The stereo sends radio text a few letters at a time: look a text up once it has not changed for this long. */
-    private static final long RT_SETTLE_MS = 4_000L;
+    private static final long RT_SETTLE_MS = 3_000L;
     private static final long RDS_FRESH_MS = 20_000L;
 
     // Preferencias y datos para nombres/presets (sin depender del repositorio/UI)
@@ -1697,7 +1697,9 @@ public class RadioMediaService extends MediaBrowserServiceCompat {
      * resolves. Clears the song when the text is not a song, so the panel falls back to the station.
      */
     private void maybeLookupSong(String rt, String station) {
-        final String text = rt == null ? "" : rt.trim();
+        // Personal build: only the song part counts ("BIG FM - Open Arms - Journey", front changing).
+        final String raw = rt == null ? "" : rt.trim();
+        final String text = com.example.openradiofm.ui.main.SongArt.incomplete(raw) ? raw : com.example.openradiofm.ui.main.SongArt.songCore(raw);
         if (text.equals(mNpLookedUpRt) || com.example.openradiofm.ui.main.SongArt.closeGaps(text).equals(mNpLookedUpRt)) return; // already resolving / resolved this text
         if (text.equals(mNpSettlingRt)) return;  // already waiting for it to settle
         // The stereo sends the text a few letters at a time, mixing the old song with the new: look it up
@@ -1706,7 +1708,8 @@ public class RadioMediaService extends MediaBrowserServiceCompat {
         mMainHandler.postDelayed(() -> {
             if (!text.equals(mNpSettlingRt)) return;
             mNpSettlingRt = null;
-            if (!text.equals(mNpRt == null ? "" : mNpRt.trim())) return;
+            String nowRt = mNpRt == null ? "" : mNpRt.trim();
+            if (!text.equals(com.example.openradiofm.ui.main.SongArt.incomplete(nowRt) ? nowRt : com.example.openradiofm.ui.main.SongArt.songCore(nowRt))) return;
             lookupSettledSong(text, station);
         }, RT_SETTLE_MS);
     }
@@ -1721,8 +1724,9 @@ public class RadioMediaService extends MediaBrowserServiceCompat {
             emitNowPlaying();
             if (!text.isEmpty()) {
                 mMainHandler.postDelayed(() -> {
-                    if (text.equals(mNpRt == null ? "" : mNpRt.trim()) && mNpLookedUpRt == null) {
-                        lookupSettledSong(com.example.openradiofm.ui.main.SongArt.closeGaps(text), station);
+                    String usable = com.example.openradiofm.ui.main.SongArt.closeGaps(text);
+                    if (text.equals(mNpRt == null ? "" : mNpRt.trim()) && mNpLookedUpRt == null && !usable.isEmpty()) {
+                        lookupSettledSong(usable, station);
                     }
                 }, RT_GAP_MS);
             }
@@ -1736,8 +1740,7 @@ public class RadioMediaService extends MediaBrowserServiceCompat {
             com.example.openradiofm.ui.main.SongArt.lookup(text, names,
                     (radioText, song) -> {
                         // Ignore a stale result if the radio text has moved on.
-                        if (radioText == null || !com.example.openradiofm.ui.main.SongArt.closeGaps(radioText)
-                                .equals(com.example.openradiofm.ui.main.SongArt.closeGaps(mNpRt))) {
+                        if (radioText == null || !radioText.equals(com.example.openradiofm.ui.main.SongArt.settled(mNpRt))) {
                             if (song != null) com.example.openradiofm.ui.main.SongArt.note("SONG result came after the text moved on: "
                                     + song.artist + " / " + song.title);
                             return;
@@ -1745,7 +1748,7 @@ public class RadioMediaService extends MediaBrowserServiceCompat {
                         if (song == null && com.example.openradiofm.ui.main.SongArt.failedRecently(radioText, names)) {
                             // No data for a moment: try this song again while it is still on, instead of never.
                             mMainHandler.postDelayed(() -> {
-                                if (text.equals(mNpLookedUpRt) && text.equals(com.example.openradiofm.ui.main.SongArt.closeGaps(mNpRt))) {
+                                if (text.equals(mNpLookedUpRt) && text.equals(com.example.openradiofm.ui.main.SongArt.settled(mNpRt))) {
                                     com.example.openradiofm.ui.main.SongArt.note("SONG retrying after a failed lookup: " + text);
                                     lookupSettledSong(text, station);
                                 }
