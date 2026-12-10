@@ -297,6 +297,12 @@ public final class StereoPanel {
             SongArt.lookup(candidate, names, (forText, song) -> {
                 if (forFreq == mSongFreq && forText.equals(mSongText)) {
                     mSong = song;
+                    // Personal build: a song only this screen found goes into Recently played too.
+                    if (song != null) {
+                        String f = String.format(java.util.Locale.US, "%.1f", forFreq / 1000.0);
+                        String name = OnlineLogos.stationName(mActivity, forFreq, null);
+                        SongHistory.add(mActivity, song.artist, song.title, name.isEmpty() ? f : f + " " + name, song.artUrl);
+                    }
                     if (mRunning) refresh();
                 }
             });
