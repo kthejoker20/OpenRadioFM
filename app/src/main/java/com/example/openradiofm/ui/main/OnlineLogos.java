@@ -40,6 +40,9 @@ public final class OnlineLogos {
     private static final String PREFS = "StereoExtras";
     /** Raised when the lookup gets better, so stations that got no logo before are tried again. */
     private static final String DONE = "logo_v2_done_";
+    /** When the last try that found no logo ran (wall clock); retried after RETRY_NO_LOGO_MS. */
+    private static final String TRIED = "logo_v2_tried_";
+    private static final long RETRY_NO_LOGO_MS = 3L * 24 * 3600 * 1000;
     /** Tuned this long before a station is looked up, so its name has arrived. */
     private static final long SETTLE_MS = 8_000;
     /** After a failed download (no network), wait this long before trying the frequency again. */
@@ -90,7 +93,13 @@ public final class OnlineLogos {
         Long failed = FAILED_AT.get(khz);
         if (failed != null && now - failed < RETRY_MS) return;
         SharedPreferences prefs = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
-        if (prefs.getBoolean(DONE + khz, false)) return;
+        // Done = a logo was saved. A try that saved none is retried after a few days (a page or the
+        // network can answer badly once); stations marked done without a logo before this get one retry.
+        if (prefs.getBoolean(DONE + khz, false)) {
+            if (new File(dir, khz + ".png").exists()) return;
+            long tried = prefs.getLong(TRIED + khz, 0L);
+            if (tried > 0 && Math.abs(System.currentTimeMillis() - tried) < RETRY_NO_LOGO_MS) return;
+        }
 
         if (NOT_IN_TABLE.contains(khz)) return;
         Candidate c = pick(candidates(ctx, khz), ps, rt);
@@ -116,6 +125,7 @@ public final class OnlineLogos {
                 if (fFinished) {
                     app.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
                             .putBoolean(DONE + khz, true)
+                            .putLong(TRIED + khz, System.currentTimeMillis())
                             .putString("logo_call_" + khz, c.call).apply();
                 } else {
                     FAILED_AT.put(khz, SystemClock.elapsedRealtime());
