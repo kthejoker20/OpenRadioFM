@@ -141,6 +141,12 @@
     app:layout_constraintStart_toEndOf="@id/guideline_col1"
     app:layout_constraintEnd_toStartOf="@id/guideline_col2">
 
+    <!-- Personal build: icons row + internet stream row, stacked. -->
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:orientation="vertical">
+
     <LinearLayout
         android:id="@+id/boxIcons"
         android:layout_width="match_parent"
@@ -237,6 +243,50 @@
                     android:src="@drawable/cloud" />
             </FrameLayout>
         </LinearLayout>
+    </LinearLayout>
+
+    <!-- Personal build: "Internet stream available" / flashing "Buffering…" / "Streaming · AAC 64k · 12 MB"
+         and the big on/off button (green when on). Shown only on stations with a stream (StreamRow). -->
+    <LinearLayout
+        android:id="@+id/rowStream"
+        android:layout_width="match_parent"
+        android:layout_height="52dp"
+        android:layout_marginStart="12dp"
+        android:layout_marginEnd="12dp"
+        android:layout_marginBottom="8dp"
+        android:paddingStart="4dp"
+        android:paddingEnd="4dp"
+        android:orientation="horizontal"
+        android:gravity="center_vertical"
+        android:visibility="gone">
+
+        <TextView
+            android:id="@+id/tvStreamStatus"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:layout_marginEnd="10dp"
+            android:text="Internet stream available"
+            android:textColor="@color/white"
+            android:textSize="20sp"
+            android:textStyle="bold"
+            android:singleLine="true"
+            android:ellipsize="end"
+            android:includeFontPadding="false" />
+
+        <TextView
+            android:id="@+id/btnStreamToggle"
+            android:layout_width="110dp"
+            android:layout_height="48dp"
+            android:gravity="center"
+            android:text="OFF"
+            android:textColor="@color/white"
+            android:textSize="22sp"
+            android:textStyle="bold"
+            android:clickable="true"
+            android:focusable="true"
+            android:includeFontPadding="false" />
+    </LinearLayout>
     </LinearLayout>
 </FrameLayout>
 

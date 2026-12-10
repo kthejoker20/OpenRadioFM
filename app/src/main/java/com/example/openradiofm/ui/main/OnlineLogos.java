@@ -232,6 +232,23 @@ public final class OnlineLogos {
         return out;
     }
 
+    /**
+     * Personal build: the call letters of the station on {@code khz} (no "-FM"), for the internet stream
+     * lookup: the one confirmed by its name or text, else the one the logo came from, else the best guess.
+     */
+    static String callSign(Context ctx, int khz, String ps, String rt) {
+        List<Candidate> list = candidates(ctx, khz);
+        if (list.isEmpty()) return null;
+        SharedPreferences prefs = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
+        String call = prefs.getString("brand_ok_" + khz, null);
+        if (call == null) call = prefs.getString("logo_call_" + khz, null);
+        if (call == null) {
+            Candidate c = pick(list, ps, rt);
+            call = c != null ? c.call : null;
+        }
+        return call == null ? null : call.replaceAll("-(FM|LP|AM)$", "");
+    }
+
     /** Branding that matches the station's name or text first; else the nearest, low-power last. */
     static Candidate pick(List<Candidate> list, String ps, String rt) {
         if (list.isEmpty()) return null;

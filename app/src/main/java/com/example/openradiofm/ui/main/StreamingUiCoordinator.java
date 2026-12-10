@@ -124,6 +124,33 @@ public final class StreamingUiCoordinator {
             }
 
             @Override
+            public void onStreamTitle(String title) {
+                // Personal build: the stream's song goes down the same path as the FM radio text, so the
+                // song lookup, covers, Recent list and CarLink's bar keep working while streaming.
+                a.runOnUiThread(() -> {
+                    try {
+                        if (a.mEngine instanceof com.example.openradiofm.data.source.MT8163Engine) {
+                            com.example.openradiofm.data.source.RadioEngineCallback cb =
+                                    ((com.example.openradiofm.data.source.MT8163Engine) a.mEngine).getCallback();
+                            if (cb != null) cb.onRdsText(title);
+                        }
+                    } catch (Exception e) {
+                        Log.w(MainActivity.TAG, "stream title", e);
+                    }
+                });
+            }
+
+            @Override
+            public void onStreamFellBack() {
+                a.runOnUiThread(() -> a.showToast("Internet stream lost: back to FM"));
+            }
+
+            @Override
+            public void onStreamUrlFailed(String url) {
+                a.runOnUiThread(() -> StreamRow.urlFailed(a));
+            }
+
+            @Override
             public void onStreamStoppedMt8163() {
                 com.example.openradiofm.data.source.MT8163Engine.setBlockHcnServiceBindAfterStreamEnd(true);
                 try {
@@ -161,6 +188,8 @@ public final class StreamingUiCoordinator {
             });
 
             a.ivDataActivity.setOnClickListener(v -> {
+                // Personal build: the LIVE icon uses the US station stream lookup, same as the big button.
+                if (StreamRow.toggleFrom(a)) return;
                 if (a.mOnlineStreamManager != null && (a.mOnlineStreamManager.isPlaying() || a.mOnlineStreamManager.isLoading())) {
                     a.mOnlineStreamManager.stopStream();
                     a.showToast(a.getString(R.string.toast_returning_fm));
@@ -237,5 +266,6 @@ public final class StreamingUiCoordinator {
         }
 
         updateDataActivityUi(a);
+        StreamRow.install(a);
     }
 }

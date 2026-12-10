@@ -170,7 +170,8 @@ public class MainLayoutController extends BaseLayoutController {
     @Override
     public void updateBandIndicator(int band) {
         if (ivBandIndicator == null) return;
-        MainActivity.setTextIfChanged(ivBandIndicator, bandText(band));
+        // Personal build: while the internet stream plays, the band label says the radio is off.
+        MainActivity.setTextIfChanged(ivBandIndicator, StreamRow.sActive ? "FM off" : bandText(band));
         applyBandTextColorForCurrentSkin(ivBandIndicator);
     }
 

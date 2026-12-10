@@ -18,6 +18,17 @@ import androidx.media3.common.MediaItem;
 import androidx.media3.common.PlaybackException;
 import androidx.media3.common.Player;
 import androidx.media3.exoplayer.ExoPlayer;
+import androidx.media3.common.Metadata;
+import androidx.media3.datasource.DataSource;
+import androidx.media3.datasource.DataSpec;
+import androidx.media3.datasource.DefaultHttpDataSource;
+import androidx.media3.datasource.TransferListener;
+import androidx.media3.exoplayer.DefaultLoadControl;
+import androidx.media3.exoplayer.source.DefaultMediaSourceFactory;
+import androidx.media3.exoplayer.trackselection.DefaultTrackSelector;
+import androidx.media3.exoplayer.upstream.DefaultLoadErrorHandlingPolicy;
+import androidx.media3.extractor.metadata.icy.IcyInfo;
+import androidx.media3.extractor.metadata.id3.TextInformationFrame;
 
 /**
  * V18.0: Gestor de Streaming Online migrado a ExoPlayer (Media3).
@@ -50,6 +61,106 @@ public class OnlineStreamManager {
 
         /** Tras parar streaming en MT8163: posponer bind a FMPlugService (evita force-stop OEM). */
         default void onStreamStoppedMt8163() {}
+
+        /** Personal build: the song the stream says is playing ("Artist - Title"), from its metadata. */
+        default void onStreamTitle(String title) {}
+
+        /** Personal build: the stream went silent too long (no internet) and the radio went back to FM. */
+        default void onStreamFellBack() {}
+
+        /** Personal build: the stream address failed outright (gone / refused), so it can be looked up again. */
+        default void onStreamUrlFailed(String url) {}
+    }
+
+    // ---------------------------------------------------------------- personal build: tethered internet
+    /** Bluetooth tethering: hold up to 30 s of audio, start after 2.5 s, resume after 5 s refilled. */
+    private static final int BUF_MIN_MS = 20_000, BUF_MAX_MS = 30_000, BUF_START_MS = 2_500, BUF_REBUFFER_MS = 5_000;
+    /** Data saver: never pick a stream variant above 64 kbps when the station offers a leaner one. */
+    private static final int MAX_AUDIO_BITRATE = 64_000;
+    /** Back to FM after this long without sound once playing; the first start gets longer (tether wake-up). */
+    private static final long SILENCE_FALLBACK_MS = 10_000L, FIRST_START_FALLBACK_MS = 20_000L;
+    private final java.util.concurrent.atomic.AtomicLong mBytes = new java.util.concurrent.atomic.AtomicLong();
+    private boolean mHadSound;
+    private String mHintCodec = "";
+    private int mHintKbps;
+    private int mRetries;
+    private boolean mFallbackArmed;
+    private final Runnable mSilenceFallback = () -> {
+        mFallbackArmed = false;
+        if (!mIsLoading && mIsPlaying) return;
+        if (mExoPlayer == null) return;
+        Log.w(TAG, "No sound for too long (internet lost?): back to FM");
+        stopStream();
+        if (mListener != null) mListener.onStreamFellBack();
+    };
+
+    /** Bytes downloaded by the current stream (audio plus playlists). */
+    public long getBytesUsed() {
+        return mBytes.get();
+    }
+
+    /** What the lookup said the stream is (shown until the player knows better). */
+    public void setStreamHint(String codec, int kbps) {
+        mHintCodec = codec == null ? "" : codec;
+        mHintKbps = kbps;
+    }
+
+    /** "AAC 64k" from the playing stream, else from the lookup. */
+    public String getFormatLabel() {
+        String codec = mHintCodec;
+        int kbps = mHintKbps;
+        try {
+            if (mExoPlayer != null && mExoPlayer.getAudioFormat() != null) {
+                androidx.media3.common.Format f = mExoPlayer.getAudioFormat();
+                String mime = f.sampleMimeType == null ? "" : f.sampleMimeType;
+                if (mime.contains("mp4a") || mime.contains("aac")) codec = codec.startsWith("AAC") ? codec : "AAC";
+                else if (mime.contains("mpeg")) codec = "MP3";
+                int br = f.bitrate > 0 ? f.bitrate : (f.averageBitrate > 0 ? f.averageBitrate : f.peakBitrate);
+                if (br > 0) kbps = br / 1000;
+            }
+        } catch (Exception ignored) {}
+        if (kbps > 0) return codec.isEmpty() ? kbps + "k" : codec + " " + kbps + "k";
+        return codec;
+    }
+
+    private final TransferListener mByteCounter = new TransferListener() {
+        @Override public void onTransferInitializing(DataSource source, DataSpec dataSpec, boolean isNetwork) {}
+        @Override public void onTransferStart(DataSource source, DataSpec dataSpec, boolean isNetwork) {}
+        @Override public void onBytesTransferred(DataSource source, DataSpec dataSpec, boolean isNetwork, int bytes) {
+            if (isNetwork) mBytes.addAndGet(bytes);
+        }
+        @Override public void onTransferEnd(DataSource source, DataSpec dataSpec, boolean isNetwork) {}
+    };
+
+    private void armSilenceFallback(long ms) {
+        mMainHandler.removeCallbacks(mSilenceFallback);
+        mMainHandler.postDelayed(mSilenceFallback, ms);
+        mFallbackArmed = true;
+    }
+
+    private void disarmSilenceFallback() {
+        mMainHandler.removeCallbacks(mSilenceFallback);
+        mFallbackArmed = false;
+    }
+
+    /** "Artist - Title" from ICY (Icecast) or ID3 (HLS) metadata, or null. */
+    private static String titleFrom(Metadata md) {
+        String artist = null, title = null;
+        for (int i = 0; i < md.length(); i++) {
+            Metadata.Entry e = md.get(i);
+            if (e instanceof IcyInfo) {
+                String t = ((IcyInfo) e).title;
+                if (t != null && !t.trim().isEmpty()) return t.trim();
+            } else if (e instanceof TextInformationFrame) {
+                TextInformationFrame f = (TextInformationFrame) e;
+                String v = f.values.isEmpty() ? null : f.values.get(0);
+                if (v == null) continue;
+                if ("TIT2".equals(f.id)) title = v.trim();
+                else if ("TPE1".equals(f.id)) artist = v.trim();
+            }
+        }
+        if (title == null || title.isEmpty()) return null;
+        return artist == null || artist.isEmpty() ? title : artist + " - " + title;
     }
 
     public OnlineStreamManager(Context context, PlaybackManager playbackManager) {
@@ -186,8 +297,28 @@ public class OnlineStreamManager {
             }
         }
 
-        // 2. Inicializar ExoPlayer
-        mExoPlayer = new ExoPlayer.Builder(mContext).build();
+        // 2. Inicializar ExoPlayer (personal build: big buffer + quiet retries for Bluetooth tethering,
+        // lean variants to save data, and a byte counter for the data line).
+        mBytes.set(0);
+        mHadSound = false;
+        mRetries = 0;
+        DefaultHttpDataSource.Factory http = new DefaultHttpDataSource.Factory()
+                .setUserAgent("OpenRadioFM")
+                .setAllowCrossProtocolRedirects(true)
+                .setConnectTimeoutMs(10_000)
+                .setReadTimeoutMs(15_000)
+                .setTransferListener(mByteCounter);
+        DefaultTrackSelector selector = new DefaultTrackSelector(mContext);
+        selector.setParameters(selector.buildUponParameters().setMaxAudioBitrate(MAX_AUDIO_BITRATE));
+        mExoPlayer = new ExoPlayer.Builder(mContext)
+                .setMediaSourceFactory(new DefaultMediaSourceFactory(http)
+                        .setLoadErrorHandlingPolicy(new DefaultLoadErrorHandlingPolicy(30)))
+                .setLoadControl(new DefaultLoadControl.Builder()
+                        .setBufferDurationsMs(BUF_MIN_MS, BUF_MAX_MS, BUF_START_MS, BUF_REBUFFER_MS)
+                        .build())
+                .setTrackSelector(selector)
+                .build();
+        armSilenceFallback(FIRST_START_FALLBACK_MS);
         
         // El parámetro 'false' indica que ExoPlayer NO manejará automáticamente el AudioFocus con el sistema.
         // Además, usamos atributos de "Navegación GPS" para engañar al coche. Si usamos USAGE_MEDIA,
@@ -206,9 +337,18 @@ public class OnlineStreamManager {
                     case Player.STATE_BUFFERING:
                         mIsLoading = true;
                         mIsPlaying = false;
+                        // Ran out of audio mid-stream: give the internet a few seconds to come back.
+                        // Armed once when the sound stops; quiet retries must not push it back.
+                        if (mHadSound && !mFallbackArmed) {
+                            Log.i(TAG, "Sound stopped (buffer empty): back to FM in " + SILENCE_FALLBACK_MS / 1000 + " s unless it recovers");
+                            armSilenceFallback(SILENCE_FALLBACK_MS);
+                        }
                         updateUI();
                         break;
                     case Player.STATE_READY:
+                        disarmSilenceFallback();
+                        mHadSound = true;
+                        mRetries = 0;
                         mIsLoading = false;
                         if (mExoPlayer.getPlayWhenReady()) {
                             mIsPlaying = true;
@@ -239,10 +379,41 @@ public class OnlineStreamManager {
                     return;
                 }
 
+                // Personal build: a bad address (gone / refused / not audio) stops at once so it can be looked
+                // up again; anything else (internet lost on the tether) is retried quietly while the silence
+                // timer decides when to go back to FM.
+                boolean badAddress = error.errorCode == PlaybackException.ERROR_CODE_IO_BAD_HTTP_STATUS
+                        || error.errorCode == PlaybackException.ERROR_CODE_IO_FILE_NOT_FOUND
+                        || error.errorCode == PlaybackException.ERROR_CODE_PARSING_CONTAINER_UNSUPPORTED
+                        || error.errorCode == PlaybackException.ERROR_CODE_PARSING_MANIFEST_MALFORMED;
+                if (!badAddress && mExoPlayer != null && mRetries < 20) {
+                    mRetries++;
+                    mIsLoading = true;
+                    mIsPlaying = false;
+                    if (!mFallbackArmed) armSilenceFallback(SILENCE_FALLBACK_MS);
+                    updateUI();
+                    mMainHandler.postDelayed(() -> {
+                        if (mExoPlayer == null) return;
+                        try {
+                            mExoPlayer.seekToDefaultPosition();
+                            mExoPlayer.prepare();
+                            mExoPlayer.play();
+                        } catch (Exception ignored) {}
+                    }, 2000L);
+                    return;
+                }
+                if (badAddress && mListener != null) mListener.onStreamUrlFailed(finalUrl);
                 if (mListener != null) {
                     mListener.onStreamError("Error (" + errorCodeName + "): " + error.getMessage());
                 }
                 stopStream();
+            }
+
+            @Override
+            public void onMetadata(Metadata metadata) {
+                String t = titleFrom(metadata);
+                if (t != null) Log.i(TAG, "Stream title: " + t);
+                if (t != null && mListener != null) mListener.onStreamTitle(t);
             }
         });
 
@@ -287,6 +458,7 @@ public class OnlineStreamManager {
      *                                (evita programar reconexión HCN + bind que rompe el arranque).
      */
     private void stopStreamInternal(boolean notifyMt8163DeferredHcn) {
+        disarmSilenceFallback();
         mIsLoading = false;
         mIsPlaying = false;
 
