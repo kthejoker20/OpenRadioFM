@@ -488,8 +488,8 @@ public class LogoManager {
                 // Si la URL es la misma pero el fondo quedó vacío (p. ej. zapping → cancelación → onLoadCleared),
                 // debemos reintentar la carga para evitar "a veces no aparece".
                 // Personal build: brighter on the dark skins, where a cover at a quarter was almost black.
-                // (The dull look at 50% was the night boxes' black tint, now clear, not this.)
-                float alpha = darkSkin() ? 0.5f : 0.25f;
+                // 65%, with the night boxes clear and borderless.
+                float alpha = darkSkin() ? 0.65f : 0.25f;
                 if (ivDynamicBackground.getAlpha() != alpha) ivDynamicBackground.setAlpha(alpha);
                 // Personal build: reload until the picture asked for is the one showing (a result that came
                 // after a station change was dropped, and a cover then never showed), but not while it is

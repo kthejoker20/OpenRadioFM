@@ -2,6 +2,6 @@
 <shape xmlns:android="http://schemas.android.com/apk/res/android">
     <solid android:color="#00000000" /> <!-- personal build: no tint, the background art shows at its own brightness -->
     <corners android:radius="8dp" />
-    <stroke android:width="2dp" android:color="#B4B4B4" /> <!-- personal build: light grey border (was dark #2A2A2A) -->
+    <!-- personal build: no border (was a 2dp #2A2A2A stroke) -->
     <padding android:left="8dp" android:top="8dp" android:right="8dp" android:bottom="8dp" />
 </shape>
