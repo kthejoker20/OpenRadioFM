@@ -315,8 +315,7 @@ public final class StereoPanel {
         // The song's album cover goes on the big background (an artist's photo does not); the station's
         // logo shows there otherwise. The small picture in this box is gone (the driver asked).
         if (art != null) MainActivity.setVisibilityIfChanged(art, View.GONE);
-        // Ads and slogans between songs don't take the cover away (the driver asked): it stays until another
-        // song is identified, the station changes, or 8 minutes pass without a song.
+        // Between songs the cover is taken away and the station's logo shows until the next song is found.
         // The cover CarLink gets (the service's lookup, which is quicker than this box's) comes first, then
         // this box's own; an artist's photo counts too, as on CarLink.
         String service = com.example.openradiofm.service.RadioMediaService.sNowPlayingCover;
@@ -327,7 +326,9 @@ public final class StereoPanel {
         } else if (mSong != null) {
             mCover = mSong.artUrl; // a song with no picture at all: the station's logo
             mCoverAt = now;
-        } else if (mCover != null && now - mCoverAt > 8 * 60_000L) {
+        } else {
+            // Between songs (no artist and song shown) the cover goes too, until the next song is found
+            // (the driver asked; it used to stay up to 8 minutes).
             mCover = null;
         }
         String cover = mCover;
