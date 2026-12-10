@@ -130,9 +130,33 @@ public class ControlPanelManager {
         // Power Off: por motor (8667 = HW quit; K706 = minimizar / modo B).
         ImageButton btnPowerOff = mActivity.findViewById(R.id.btnPowerOff);
         if (btnPowerOff != null) {
+            // Personal build: a tap switches the debug log (RDS text + cover log) on (green) or off;
+            // a long press still turns the radio off.
+            Forensics.load(mActivity);
+            final android.graphics.ColorFilter green = new android.graphics.PorterDuffColorFilter(
+                    0xFF2ECC40, android.graphics.PorterDuff.Mode.SRC_IN);
+            final android.graphics.ColorFilter[] normal = {btnPowerOff.getColorFilter()};
+            // The day/night themes repaint the button; this keeps it green while the log is on.
+            btnPowerOff.getViewTreeObserver().addOnPreDrawListener(() -> {
+                android.graphics.ColorFilter now = btnPowerOff.getColorFilter();
+                if (now != green) normal[0] = now;
+                if (Forensics.on() && now != green) {
+                    btnPowerOff.setColorFilter(green);
+                    return false;
+                }
+                return true;
+            });
             btnPowerOff.setOnClickListener(v -> {
                 mActivity.animateButton(btnPowerOff);
+                boolean on = !Forensics.on();
+                Forensics.setOn(mActivity, on);
+                btnPowerOff.setColorFilter(on ? green : normal[0]);
+                mActivity.showToast(on ? "Debug log ON" : "Debug log OFF");
+            });
+            btnPowerOff.setOnLongClickListener(v -> {
+                mActivity.animateButton(btnPowerOff);
                 mActivity.handlePowerOffButton();
+                return true;
             });
         }
 

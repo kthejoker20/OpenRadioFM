@@ -21,8 +21,34 @@ import java.util.concurrent.Executors;
 public final class Forensics {
     private Forensics() {}
 
-    /** Off (the driver asked): nothing is written, no Android log is read, crashes are left to Android. */
-    private static final boolean ENABLED = false;
+    /**
+     * Personal build: switched by the power button (green = on), kept between restarts. Off: nothing is
+     * written (this log or rds_text_log.txt), no Android log is read, crashes are left to Android.
+     */
+    private static volatile boolean ENABLED = false;
+    private static final String PREFS = "debug_log", KEY = "on";
+
+    public static boolean on() { return ENABLED; }
+
+    /** The saved switch, read once the app's context is known. */
+    public static void load(Context context) {
+        if (context == null) return;
+        sApp = context.getApplicationContext();
+        ENABLED = sApp.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getBoolean(KEY, false);
+    }
+
+    /** The power button: turns the debug logs on or off and remembers it. */
+    public static void setOn(Context context, boolean on) {
+        ENABLED = on;
+        if (context != null) {
+            sApp = context.getApplicationContext();
+            sApp.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putBoolean(KEY, on).apply();
+        }
+        if (on) {
+            init(sApp, sDir);
+            log("APP", "debug log switched on | net " + net());
+        }
+    }
 
     private static volatile File sDir;
     private static volatile Context sApp;
@@ -35,9 +61,9 @@ public final class Forensics {
      * own Android warnings and errors into the log, and records any crash with its full stack.
      */
     public static void init(Context context, File dir) {
-        if (!ENABLED) return;
         if (context != null) sApp = context.getApplicationContext();
         if (dir != null) sDir = dir;
+        if (!ENABLED) return;
         if (sAppLogStarted || dir == null) return;
         sAppLogStarted = true;
         catchCrashes();

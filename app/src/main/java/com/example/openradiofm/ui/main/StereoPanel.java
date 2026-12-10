@@ -77,6 +77,7 @@ public final class StereoPanel {
         if (mRunning) return;
         mRunning = true;
         OutsideTemp.listen(mActivity);
+        Forensics.load(mActivity);
         if (mActivity.mRepository != null) Forensics.init(mActivity, mActivity.mRepository.getPreferredLogoDir());
         Forensics.log("APP", "screen opened | net " + Forensics.net());
         SongArt.sLog = this::logLine;
@@ -430,7 +431,7 @@ public final class StereoPanel {
 
     /** One timestamped line in rds_text_log.txt. */
     private void logLine(String text) {
-        if (mActivity.mRepository == null) return;
+        if (mActivity.mRepository == null || !Forensics.on()) return; // personal build: the power button's debug log
         final String line = new java.text.SimpleDateFormat("MM-dd HH:mm:ss", java.util.Locale.US).format(new java.util.Date())
                 + "  " + text + "\n";
         final java.io.File dir = mActivity.mRepository.getPreferredLogoDir();
