@@ -236,6 +236,19 @@ public class HiddenRadioPlayer {
         }
     }
 
+    /** The stereo's Radio Region (Settings > General): 0 USA, 1 Europe, 2 Latin, 3 Eastern Europe,
+     *  4 China, 5 Japan, 6 South America; -1 if the stereo does not say. */
+    public int getRegion() {
+        if (mRadioPlayerInstance == null) return -1;
+        try {
+            Method m = mRadioPlayerInstance.getClass().getMethod("getRegion");
+            Object v = m.invoke(mRadioPlayerInstance);
+            return v instanceof Integer ? (Integer) v : -1;
+        } catch (Exception e) {
+            return -1;
+        }
+    }
+
     public boolean stepUp() {
         if (mRadioPlayerInstance == null) return false;
         try {

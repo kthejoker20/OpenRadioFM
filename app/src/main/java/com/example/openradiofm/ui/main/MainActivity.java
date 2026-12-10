@@ -3047,17 +3047,18 @@ public class MainActivity extends AppCompatActivity implements RadioUiHost {
 
             final int band = mCurrentBand;
             final boolean isAm = (band >= 3);
-            final int stepKhz = isAm ? 9 : 100; // AM típico 9 kHz; FM 0.1 MHz
+            // US band plan (the stereo's Radio Region is USA): FM 87.5-107.9 in 0.2 steps, AM 530-1710 in 10 kHz (same as its table).
+            final int stepKhz = isAm ? 10 : 200;
 
             int next = mFreqTickerKhz > 0 ? mFreqTickerKhz : (mLastFreq > 0 ? mLastFreq : 87500);
             next = mFreqTickerDirectionUp ? (next + stepKhz) : (next - stepKhz);
 
             if (!isAm) {
-                if (next < 87500) next = 108000;
-                if (next > 108000) next = 87500;
+                if (next < 87500) next = 107900;
+                if (next > 107900) next = 87500;
             } else {
-                if (next < 522) next = 1620;
-                if (next > 1620) next = 522;
+                if (next < 530) next = 1710;
+                if (next > 1710) next = 530;
             }
 
             mFreqTickerKhz = next;

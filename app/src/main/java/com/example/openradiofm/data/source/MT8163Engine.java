@@ -525,6 +525,7 @@ public class MT8163Engine implements RadioEngine {
 
         boolean rdsOk = mHiddenPlayer.init();
         Log.d(TAG, "HiddenRadioPlayer init: " + (rdsOk ? "OK" : "FAIL"));
+        if (rdsOk) warnIfNotUsaRegion(context, mHiddenPlayer.getRegion());
 
         // V18.4: Setup AudioFocus Listener (igual que en K706)
         mAudioManager = (android.media.AudioManager) context.getSystemService(Context.AUDIO_SERVICE);
@@ -532,6 +533,23 @@ public class MT8163Engine implements RadioEngine {
         ensurePollingThread();
         mInitCompleted = true;
         return true; 
+    }
+
+    private static final String[] REGION_NAMES = {
+            "USA", "Europe", "Latin", "Eastern Europe", "China", "Japan", "South America"};
+    private static boolean sRegionWarned;
+
+    /** US stations need the stereo's Radio Region on USA (AM in 10 kHz steps up to 1710, FM in 0.2 steps);
+     *  say so once per start of the app when it is set to anything else. */
+    private static void warnIfNotUsaRegion(Context context, int region) {
+        Log.i(TAG, "Stereo radio region = " + region);
+        if (region <= 0 || sRegionWarned || context == null) return;
+        sRegionWarned = true;
+        final String name = region < REGION_NAMES.length ? REGION_NAMES[region] : ("number " + region);
+        final Context app = context.getApplicationContext();
+        new Handler(android.os.Looper.getMainLooper()).post(() -> android.widget.Toast.makeText(app,
+                "The stereo's Radio Region is " + name + ". For US stations set Settings > General > Radio Region to USA.",
+                android.widget.Toast.LENGTH_LONG).show());
     }
 
     private void ensurePollingThread() {
