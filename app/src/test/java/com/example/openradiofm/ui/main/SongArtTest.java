@@ -150,4 +150,16 @@ public class SongArtTest {
                 SongHistory.thumb("https://cdn-images.dzcdn.net/images/artist/def/500x500-000000-80-0-0.jpg"));
         assertEquals("/sdcard/logo.png", SongHistory.thumb("/sdcard/logo.png"));
     }
+
+    @Test public void adsFromTheRdsLog() {
+        for (String ad : new String[]{"JAMMIN MERCH IS LIVE! SHOP NOW! jammin98", "Horner Plumbing Visit HornerPlum",
+                "Bob & Brian Mornings Weekdays 5am-10", "One Call...That's All! by Injured? Gruber Law on The HOG!",
+                "Donate today to Stokes Coats!", "VIP Tix for The Gathering On Sale"}) {
+            assertTrue(ad, SongArt.adLike(ad));
+        }
+        assertFalse(SongArt.adLike("Dancing In The Street by Van Halen on MKE's Classic Rock"));
+        assertFalse(SongArt.adLike("Tonight - Cole Swindell"));
+        assertTrue(SongArt.songShaped("Tonight - Cole Swindell", ""));
+        assertFalse(SongArt.songShaped("Madison's Solid Rock 94.1 JJO", "Solid Rock JJO"));
+    }
 }

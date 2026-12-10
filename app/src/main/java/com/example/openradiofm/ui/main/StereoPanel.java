@@ -210,6 +210,8 @@ public final class StereoPanel {
     private String mPending = "";
     private long mPendingSince;
     private String mPsLine = "";
+    /** When the scrolled station name last made a whole line. */
+    private long mPsLineAt;
     private long mRtAt;
     private final PsScroll mScroll = new PsScroll();
     /** How long a text must stay the same before it is looked up. */
@@ -238,16 +240,33 @@ public final class StereoPanel {
             mSong = null;
             mPending = "";
             mPsLine = "";
+            mPsLineAt = 0;
             mCover = null;
             mRtAt = 0;
             mScroll.reset();
         }
         // Stations that scroll the song through the station name: put it back together.
         String line = mScroll.feed(psNow, now);
-        if (line != null) mPsLine = line;
-        // The radio text when the station sends one, else the reassembled station name.
+        if (line != null) {
+            mPsLine = line;
+            mPsLineAt = now;
+        }
+        final String names = psNow + " " + mScroll.names() + " " + stationNames(freq);
+        // Ads and show promos in the radio text are not shown on the screen (the driver asked); the
+        // text is still read here.
+        if (rt != null) {
+            boolean ad = !rtNow.isEmpty() && SongArt.adLike(rtNow);
+            MainActivity.setVisibilityIfChanged(rt, ad ? View.INVISIBLE : View.VISIBLE);
+        }
+        // The radio text when the station sends one, else the reassembled station name. A station that
+        // scrolls the song through its name while its radio text only repeats a slogan (94.1 WJJO):
+        // the scrolled song wins while it is recent.
         String candidate;
-        if (!rtNow.isEmpty()) {
+        boolean psSong = !mPsLine.isEmpty() && now - mPsLineAt < 6 * 60_000L && SongArt.songShaped(mPsLine, names);
+        if (!rtNow.isEmpty() && psSong && !SongArt.songShaped(rtNow, names)) {
+            mRtAt = now;
+            candidate = mPsLine;
+        } else if (!rtNow.isEmpty()) {
             mRtAt = now;
             candidate = rtNow;
         } else {
@@ -264,7 +283,6 @@ public final class StereoPanel {
             mSongText = candidate;
             mSong = null;
             final int forFreq = freq;
-            final String names = psNow + " " + mScroll.names() + " " + stationNames(freq);
             SongArt.lookup(candidate, names, (forText, song) -> {
                 if (forFreq == mSongFreq && forText.equals(mSongText)) {
                     mSong = song;
@@ -279,7 +297,9 @@ public final class StereoPanel {
             artist = mSong.artist;
             title = mSong.title;
         } else {
-            artist = text; // a slogan or anything that isn't a song: shown as sent
+            // No song matched: a song-shaped line is shown as sent; ads, show promos and slogans are not
+            // (the driver asked).
+            artist = SongArt.songShaped(text, names) && !SongArt.adLike(text) ? text : "";
             title = "";
         }
         if (tvArtist != null) {

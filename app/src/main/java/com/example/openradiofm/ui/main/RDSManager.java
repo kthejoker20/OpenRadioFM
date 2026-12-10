@@ -78,7 +78,8 @@ public class RDSManager {
             if (!current.equals(targetText)) {
                 tvRdsInfo.setText(targetText);
                 tvRdsInfo.setSelected(true);
-                tvRdsInfo.setVisibility(View.VISIBLE);
+                // Personal build: an ad or show promo is kept (it is read for the song) but not shown.
+                tvRdsInfo.setVisibility(SongArt.adLike(targetText) ? View.INVISIBLE : View.VISIBLE);
             }
             mHasRdsLock = (cleanedText != null && !cleanedText.isEmpty());
         }
@@ -151,7 +152,7 @@ public class RDSManager {
             if (currentText.isEmpty() || currentText.equals("RDS TEXT INFO") || currentText.equals("RDS Info Text")) {
                 MainActivity.setTextIfChanged(tvRdsInfo, "");
             }
-            MainActivity.setVisibilityIfChanged(tvRdsInfo, View.VISIBLE);
+            MainActivity.setVisibilityIfChanged(tvRdsInfo, SongArt.adLike(tvRdsInfo.getText().toString()) ? View.INVISIBLE : View.VISIBLE);
             MainActivity.setTextColorIfChanged(tvRdsInfo, isNight ? nightBlue : white);
             if (!tvRdsInfo.isSelected()) {
                 tvRdsInfo.setSelected(true); // Forzar marquee solo una vez

@@ -26,7 +26,7 @@ import java.util.concurrent.Executors;
 public final class SongArt {
     private static final String TAG = "SongArt";
     /** A lookup that failed for want of a network is tried again after this long. */
-    private static final long RETRY_MS = 60_000;
+    private static final long RETRY_MS = 20_000; // a phone connection blip should not lose the song
 
     /** What is shown for one radio text. */
     public static final class Song {
@@ -125,7 +125,7 @@ public final class SongArt {
         if (l.contains("http") || l.contains("www") || l.matches(".*\\.(com|net|org|fm)\\b.*")) return true;
         if (radioText.replaceAll("[^0-9]", "").length() >= 7) return true;
         return l.matches(".*\\b(injured|injury|attorneys?|lawyers?|law firm|law|visit|download|call now|call today|"
-                + "sale|discount|sponsored|presented by|weekdays|mornings|tickets|win|enter to)\\b.*");
+                + "sale|discount|sponsored|presented by|weekdays|mornings|tickets|win|enter to|shop|merch|donate|vip|giveaway|contest)\\b.*");
     }
 
     /** Personal build: the text, once cleaned, reads as "Song - Artist" or "Song by Artist" (matched or not). */
