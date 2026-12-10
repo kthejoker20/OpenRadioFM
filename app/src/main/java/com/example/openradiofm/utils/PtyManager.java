@@ -179,9 +179,19 @@ public class PtyManager {
      * @param pty PTY code (0-31)
      */
     public static String getPtyLabel(Context context, int pty) {
-        int resId = getPtyLabelResId(pty);
-        return context.getString(resId);
+        // US stations send the North American (RBDS) program types: 5 is Rock there,
+        // not Education as in the European RDS list, so this build always reads them as RBDS.
+        if (pty >= 0 && pty < RBDS_NAMES.length && RBDS_NAMES[pty] != null) return RBDS_NAMES[pty];
+        return "";
     }
+
+    /** North American RBDS program types (NRSC-4-B), indexed by code 0-31. */
+    static final String[] RBDS_NAMES = {
+            "No PTY", "News", "Information", "Sports", "Talk", "Rock", "Classic Rock", "Adult Hits",
+            "Soft Rock", "Top 40", "Country", "Oldies", "Soft", "Nostalgia", "Jazz", "Classical",
+            "R&B", "Soft R&B", "Language", "Religious Music", "Religious Talk", "Personality", "Public", "College",
+            "Spanish Talk", "Spanish Music", "Hip Hop", null, null, "Weather", "Emergency Test", "Emergency"
+    };
 
     /**
      * V18.6.4: Helper robusto para procesar saltos de PTY que vienen como "PTY 10", "10" o texto puro.
