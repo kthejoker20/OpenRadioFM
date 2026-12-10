@@ -89,10 +89,29 @@ final class StationStreams {
         return t > 0 && System.currentTimeMillis() - t < RETRY_NONE_MS;
     }
 
-    /** Forget {@code call}'s stream (it failed to play), so the next try looks it up again. */
-    static void forget(Context ctx, String call) {
+    /**
+     * Forget {@code call}'s stream (it failed to play), so the next try looks it up again; the failed
+     * address is remembered as bad, so the next lookup picks another source instead of the same one.
+     */
+    static void forget(Context ctx, String call, String badUrl) {
         if (call == null) return;
-        prefs(ctx).edit().remove("c_" + call).remove("none_" + call).apply();
+        SharedPreferences p = prefs(ctx);
+        SharedPreferences.Editor ed = p.edit().remove("c_" + call).remove("none_" + call);
+        if (badUrl != null && !badUrl.isEmpty()) {
+            java.util.Set<String> bad = new java.util.HashSet<>(p.getStringSet("bad_" + call, new java.util.HashSet<>()));
+            bad.add(badUrl);
+            ed.putStringSet("bad_" + call, bad);
+        }
+        ed.apply();
+    }
+
+    /** Drops the addresses that already failed to play for {@code call}. */
+    private static void dropBad(Context ctx, String call, List<Found> list) {
+        java.util.Set<String> bad = prefs(ctx).getStringSet("bad_" + call, null);
+        if (bad == null || bad.isEmpty()) return;
+        for (java.util.Iterator<Found> it = list.iterator(); it.hasNext(); ) {
+            if (bad.contains(it.next().url)) it.remove();
+        }
     }
 
     /** Internet on (any network). */
@@ -114,11 +133,14 @@ final class StationStreams {
         Found best = null;
         // Independent sources first; iHeart's directory only if they have nothing good.
         try {
-            all.addAll(streamTheWorld(call));
-            networkOk = true;
+            boolean[] answered = new boolean[1];
+            all.addAll(streamTheWorld(call, answered));
+            // A failed probe is quiet: count the internet as working only if the server answered.
+            if (answered[0]) networkOk = true;
         } catch (Exception e) {
             Log.i(TAG, call + " StreamTheWorld: " + e.getClass().getSimpleName());
         }
+        dropBad(ctx, call, all);
         best = best(all);
         if (best == null || score(best) >= 1) {
             try {
@@ -127,6 +149,7 @@ final class StationStreams {
             } catch (Exception e) {
                 Log.i(TAG, call + " Radio Browser: " + e.getClass().getSimpleName());
             }
+            dropBad(ctx, call, all);
             best = best(all);
         }
         if (best == null || score(best) >= 1) {
@@ -136,6 +159,7 @@ final class StationStreams {
             } catch (Exception e) {
                 Log.i(TAG, call + " iHeart: " + e.getClass().getSimpleName() + " " + e.getMessage());
             }
+            dropBad(ctx, call, all);
             best = best(all);
         }
         SharedPreferences.Editor ed = prefs(ctx).edit();
@@ -199,7 +223,7 @@ final class StationStreams {
                 if (f != null) out.add(f);
             }
             if (!sc.isEmpty()) {
-                Found f = probeIcy(sc, "iHeart", call);
+                Found f = probeIcy(sc, "iHeart", call, null);
                 if (f != null) out.add(f);
             }
             if (!out.isEmpty()) break;
@@ -207,11 +231,11 @@ final class StationStreams {
         return out;
     }
 
-    private static List<Found> streamTheWorld(String call) {
+    private static List<Found> streamTheWorld(String call, boolean[] answered) {
         List<Found> out = new ArrayList<>();
         // "_SC" = the plain SHOUTcast form (audio/aacp or audio/mpeg); without it the server sends FLV.
         for (String mount : new String[]{call + "FMAAC_SC", call + "FM_SC"}) {
-            Found f = probeIcy("https://playerservices.streamtheworld.com/api/livestream-redirect/" + mount, "StreamTheWorld", call);
+            Found f = probeIcy("https://playerservices.streamtheworld.com/api/livestream-redirect/" + mount, "StreamTheWorld", call, answered);
             if (f != null) {
                 out.add(f);
                 if (f.codec.startsWith("AAC")) break; // the AAC one is the lean one
@@ -262,7 +286,7 @@ final class StationStreams {
     }
 
     /** A plain (Icecast / SHOUTcast) stream: its headers tell format and bitrate; no audio is downloaded. */
-    private static Found probeIcy(String url, String src, String call) {
+    private static Found probeIcy(String url, String src, String call, boolean[] answered) {
         HttpURLConnection c = null;
         try {
             String u = url;
@@ -273,6 +297,7 @@ final class StationStreams {
                 c.setReadTimeout(6000);
                 c.setRequestProperty("User-Agent", UA);
                 int code = c.getResponseCode();
+                if (answered != null) answered[0] = true; // the server replied (even "not here")
                 if (code >= 300 && code < 400) {
                     String loc = c.getHeaderField("Location");
                     c.disconnect();

@@ -4,6 +4,7 @@ import android.annotation.SuppressLint;
 import android.content.Context;
 import android.content.pm.PackageManager;
 import android.location.Location;
+import android.location.LocationListener;
 import android.location.LocationManager;
 import android.os.Looper;
 import android.util.Log;
@@ -126,16 +127,28 @@ final class FccStations {
             if (best != null && System.currentTimeMillis() - best.getTime() <= STALE_MS) return best;
             final java.util.concurrent.CountDownLatch got = new java.util.concurrent.CountDownLatch(1);
             final Location[] fresh = new Location[1];
+            // A full listener, not a lambda: Android 9 calls onStatusChanged / onProviderEnabled too,
+            // and a lambda has no such methods there (AbstractMethodError, the app would close).
+            LocationListener listener = new LocationListener() {
+                @Override public void onLocationChanged(Location l) {
+                    if (fresh[0] == null) fresh[0] = l;
+                    got.countDown();
+                }
+                @Override public void onStatusChanged(String provider, int status, android.os.Bundle extras) {}
+                @Override public void onProviderEnabled(String provider) {}
+                @Override public void onProviderDisabled(String provider) {}
+            };
             for (String p : new String[]{LocationManager.GPS_PROVIDER, LocationManager.NETWORK_PROVIDER}) {
                 try {
-                    if (lm.isProviderEnabled(p)) lm.requestSingleUpdate(p, l -> {
-                        if (fresh[0] == null) fresh[0] = l;
-                        got.countDown();
-                    }, Looper.getMainLooper());
+                    if (lm.isProviderEnabled(p)) lm.requestSingleUpdate(p, listener, Looper.getMainLooper());
                 } catch (Exception ignored) {}
             }
             if (waitMs > 0 && Looper.myLooper() != Looper.getMainLooper()) {
                 got.await(waitMs, java.util.concurrent.TimeUnit.MILLISECONDS);
+                // Nothing yet (indoors): stop asking, so GPS requests do not pile up on every station change.
+                if (fresh[0] == null) {
+                    try { lm.removeUpdates(listener); } catch (Exception ignored) {}
+                }
             }
             if (fresh[0] != null) return fresh[0];
             // No fresh fix in time: an old position is still better than the home table far from home.

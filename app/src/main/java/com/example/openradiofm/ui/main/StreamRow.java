@@ -8,8 +8,6 @@ import android.os.SystemClock;
 import android.view.View;
 import android.widget.TextView;
 
-import com.example.openradiofm.util.AppIoExecutor;
-
 import java.util.Locale;
 
 /**
@@ -32,8 +30,16 @@ final class StreamRow {
     private final View row;
     private final TextView status, button;
     private final Handler handler = new Handler(Looper.getMainLooper());
+    /** Stream lookups wait for GPS and websites: one at a time on their own thread, so the shared
+     *  workers stay free for logos and song names while the dial is moving. */
+    private static final java.util.concurrent.ExecutorService LOOKUPS =
+            java.util.concurrent.Executors.newSingleThreadExecutor(r -> {
+                Thread t = new Thread(r, "OpenRadioFM-streams");
+                t.setPriority(Thread.MIN_PRIORITY);
+                return t;
+            });
 
-    private int khz = -1;
+    private volatile int khz = -1;
     private long settledAt;
     private boolean lookedUp;
     private StationStreams.Found found;
@@ -84,7 +90,7 @@ final class StreamRow {
     static void urlFailed(MainActivity a) {
         StreamRow r = sRow;
         if (r == null || r.a != a) return;
-        if (r.found != null) StationStreams.forget(a, r.found.call);
+        if (r.found != null) StationStreams.forget(a, r.found.call, r.found.url);
         r.found = null;
         r.lookedUp = false;
         r.settledAt = SystemClock.elapsedRealtime();
@@ -117,7 +123,11 @@ final class StreamRow {
         final int want = khz;
         final String ps = a.mLastPs;
         final android.content.Context app = a.getApplicationContext();
-        AppIoExecutor.execute(() -> {
+        LOOKUPS.execute(() -> {
+            if (want != khz) { // already tuned away while waiting in line: skip it
+                handler.post(() -> { if (want == khz) lookedUp = false; });
+                return;
+            }
             // Which station (FCC list + position, or the home table), then its remembered stream, then
             // the internet - only when nothing is remembered, not recently found missing, and online.
             String call = StationStreams.callFor(app, want, ps, null);
