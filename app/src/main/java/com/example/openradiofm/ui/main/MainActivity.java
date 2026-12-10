@@ -2690,6 +2690,8 @@ public class MainActivity extends AppCompatActivity implements RadioUiHost {
     public void onRequestPermissionsResult(int requestCode, String[] permissions, int[] grantResults) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults);
         IntentRouter.dispatchPermissionsResult(this, requestCode, permissions, grantResults);
+        // Personal build: location just allowed - check the station on now again with the car's position.
+        if (requestCode == 7301) StreamRow.recheck(this);
     }
 
     // V15: Wrappers de compatibilidad para diálogos llamados desde otras clases

@@ -488,6 +488,9 @@ public class MT8163Engine implements RadioEngine {
         mHiddenPlayer = new HiddenRadioPlayer(new HiddenRadioPlayer.Listener() {
             @Override
             public void onRdsText(String text) {
+                // Personal build: while the internet stream plays, the song comes from the stream (it runs
+                // 30-60 s behind FM); FM's radio text would show the next song early and flip back.
+                if (mIsOnlineStreamingActive) return;
                 if (mCallback != null) mCallback.onRdsText(text);
             }
 
@@ -1508,6 +1511,7 @@ public class MT8163Engine implements RadioEngine {
                 mCallback.onRdsName(data);
                 break;
             case 104:
+                if (mIsOnlineStreamingActive) break; // the stream's own song titles win while streaming
                 mCallback.onRdsText(data);
                 break;
             case 105:

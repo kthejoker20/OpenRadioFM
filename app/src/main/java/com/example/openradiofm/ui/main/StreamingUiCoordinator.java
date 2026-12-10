@@ -132,7 +132,10 @@ public final class StreamingUiCoordinator {
                         if (a.mEngine instanceof com.example.openradiofm.data.source.MT8163Engine) {
                             com.example.openradiofm.data.source.RadioEngineCallback cb =
                                     ((com.example.openradiofm.data.source.MT8163Engine) a.mEngine).getCallback();
-                            if (cb != null) cb.onRdsText(title);
+                            if (cb != null) {
+                                cb.onRdsText(title);
+                                StreamRow.sTitleShown = true;
+                            }
                         }
                     } catch (Exception e) {
                         Log.w(MainActivity.TAG, "stream title", e);

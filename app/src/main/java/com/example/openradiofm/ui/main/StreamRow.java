@@ -23,6 +23,8 @@ final class StreamRow {
 
     /** True while the stream is on (loading or playing): the band label shows "FM off". */
     static volatile boolean sActive;
+    /** A stream song title went down the radio text path: clear it when the stream stops. */
+    static volatile boolean sTitleShown;
 
     private static StreamRow sRow;
 
@@ -44,6 +46,10 @@ final class StreamRow {
     private boolean lookedUp;
     private StationStreams.Found found;
     private boolean flash;
+    /** The station name used by the last lookup, whether its answer is in, and whether it was redone
+     *  once the name came in (a shared frequency is guessed without it). */
+    private String lookupPs = "";
+    private boolean resultIn, psChecked;
     private boolean lastActive;
 
     private StreamRow(MainActivity a, View row, TextView status, TextView button) {
@@ -86,6 +92,15 @@ final class StreamRow {
         return true;
     }
 
+    /** Location was just allowed: look the station on now up again, with the car's position. */
+    static void recheck(MainActivity a) {
+        StreamRow r = sRow;
+        if (r == null || r.a != a || !FccStations.canLocate(a)) return;
+        r.lookedUp = false;
+        r.resultIn = false;
+        r.settledAt = SystemClock.elapsedRealtime() - SETTLE_MS;
+    }
+
     /** The stream address failed: forget it, so the station is looked up again. */
     static void urlFailed(MainActivity a) {
         StreamRow r = sRow;
@@ -117,11 +132,24 @@ final class StreamRow {
             settledAt = SystemClock.elapsedRealtime();
             lookedUp = false;
             found = null;
+            resultIn = false;
+            psChecked = false;
+            lookupPs = "";
+        }
+        // Looked up before the station name came in: once it does, look again (once), in case it
+        // names the other station on a shared frequency. Same station = the remembered stream, instant.
+        String psNow = a.mLastPs == null ? "" : a.mLastPs.trim();
+        if (resultIn && !psChecked && lookupPs.isEmpty() && !psNow.isEmpty()) {
+            psChecked = true;
+            lookedUp = false;
+            resultIn = false;
+            settledAt = SystemClock.elapsedRealtime() - SETTLE_MS;
         }
         if (!fm || lookedUp || SystemClock.elapsedRealtime() - settledAt < SETTLE_MS) return;
         lookedUp = true;
         final int want = khz;
-        final String ps = a.mLastPs;
+        final String ps = psNow;
+        lookupPs = psNow;
         final android.content.Context app = a.getApplicationContext();
         LOOKUPS.execute(() -> {
             if (want != khz) { // already tuned away while waiting in line: skip it
@@ -141,7 +169,9 @@ final class StreamRow {
             final boolean again = retryLater;
             handler.post(() -> {
                 if (want != khz) return;
-                found = ff;
+                resultIn = true;
+                // A redo that found nothing keeps the first answer rather than hiding the row.
+                if (ff != null || !psChecked) found = ff;
                 if (again) { // no internet now: try again in about 30 s
                     lookedUp = false;
                     settledAt = SystemClock.elapsedRealtime() + 28_000L;
@@ -158,6 +188,7 @@ final class StreamRow {
         sActive = active;
         if (active != lastActive) {
             lastActive = active;
+            if (!active && sTitleShown) clearStreamTitle();
             try {
                 if (a.getUiController() != null) a.getUiController().updateBandIndicator(a.mCurrentBand);
             } catch (Exception ignored) {}
@@ -188,6 +219,18 @@ final class StreamRow {
             status.setAlpha(1f);
             MainActivity.setTextIfChanged(status, "Internet stream available");
         }
+    }
+
+    /** Stream off: take its last song off the screen; FM's radio text takes over from here. */
+    private void clearStreamTitle() {
+        sTitleShown = false;
+        try {
+            if (a.mEngine instanceof com.example.openradiofm.data.source.MT8163Engine) {
+                com.example.openradiofm.data.source.RadioEngineCallback cb =
+                        ((com.example.openradiofm.data.source.MT8163Engine) a.mEngine).getCallback();
+                if (cb != null) cb.onRdsText("");
+            }
+        } catch (Exception ignored) {}
     }
 
     private void toggle() {
