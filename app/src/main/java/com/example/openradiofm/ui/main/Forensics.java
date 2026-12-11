@@ -6,11 +6,9 @@ import android.net.Network;
 import android.net.NetworkCapabilities;
 
 import java.io.File;
-import java.io.FileWriter;
 import java.text.SimpleDateFormat;
 import java.util.Date;
 import java.util.Locale;
-import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
 /**
@@ -65,7 +63,13 @@ public final class Forensics {
 
     private static volatile File sDir;
     private static volatile Context sApp;
-    private static final ExecutorService IO = Executors.newSingleThreadExecutor();
+    private static final java.util.concurrent.ScheduledExecutorService IO = Executors.newSingleThreadScheduledExecutor();
+
+    /** The open log file (written only on IO), and whether a save to storage is already due. */
+    private static java.io.FileOutputStream sOut;
+    private static boolean sSyncDue;
+    /** At most this long between a line being written and it being safe on storage if the power is cut. */
+    private static final long SYNC_MS = 2000;
 
     private static volatile boolean sAppLogStarted;
 
@@ -92,9 +96,11 @@ public final class Forensics {
                 e.printStackTrace(new java.io.PrintWriter(sw));
                 File dir = sDir;
                 if (dir != null) {
-                    try (FileWriter w = new FileWriter(new File(dir, FILE), true)) {
-                        w.write(new SimpleDateFormat("MM-dd HH:mm:ss.SSS", Locale.US).format(new Date())
-                                + "  [CRASH] in thread " + thread.getName() + ": " + sw + "\n");
+                    try (java.io.FileOutputStream w = new java.io.FileOutputStream(new File(dir, FILE), true)) {
+                        w.write((new SimpleDateFormat("MM-dd HH:mm:ss.SSS", Locale.US).format(new Date())
+                                + "  [CRASH] in thread " + thread.getName() + ": " + sw + "\n")
+                                .getBytes(java.nio.charset.StandardCharsets.UTF_8));
+                        w.getFD().sync();
                     }
                 }
             } catch (Throwable ignored) {
@@ -134,16 +140,46 @@ public final class Forensics {
             try {
                 File f = new File(dir, FILE);
                 if (f.length() > 1_000_000) {
+                    close();
                     File old = new File(dir, OLD_FILE);
                     old.delete();
                     f.renameTo(old);
                 }
-                try (FileWriter w = new FileWriter(f, true)) {
-                    w.write(line);
+                if (sOut != null && !f.exists()) close(); // deleted by hand: start a new file
+                if (sOut == null) sOut = new java.io.FileOutputStream(f, true);
+                sOut.write(line.getBytes(java.nio.charset.StandardCharsets.UTF_8));
+                if (!sSyncDue) {
+                    sSyncDue = true;
+                    IO.schedule(Forensics::sync, SYNC_MS, java.util.concurrent.TimeUnit.MILLISECONDS);
                 }
-            } catch (Exception ignored) {
+            } catch (Exception e) {
+                close();
             }
         });
+    }
+
+    /**
+     * Pushes what was written onto storage. Without it the stereo can lose the end of the log when the
+     * car's power is cut, and the lost part reads back as leftovers of deleted files.
+     */
+    private static void sync() {
+        sSyncDue = false;
+        try {
+            if (sOut != null) sOut.getFD().sync();
+        } catch (Exception e) {
+            close();
+        }
+    }
+
+    private static void close() {
+        try {
+            if (sOut != null) {
+                sOut.getFD().sync();
+                sOut.close();
+            }
+        } catch (Exception ignored) {
+        }
+        sOut = null;
     }
 
     /** The network as Android sees it now: "wifi validated", "cellular no-internet", "none". */
