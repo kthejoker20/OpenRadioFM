@@ -200,19 +200,16 @@ public final class StereoPanel {
         boolean show = logo != null && w > 0 && h > 0;
         MainActivity.setVisibilityIfChanged(mid, show ? View.VISIBLE : View.GONE);
         float dp = mActivity.getResources().getDisplayMetrics().density;
-        // Left half: the logo, above the signal / RDS row. Right half: the number.
-        int logoW = show ? (int) (w * 0.48f) : 0;
-        int logoH = show ? h - (int) (52 * dp) : 0;
+        // Personal build: the number sits in the bottom row beside MHz, so the logo has the whole box above it.
+        int logoW = show ? w - (int) (24 * dp) : 0;
+        int logoH = show ? h - (int) (78 * dp) : 0;
         android.widget.FrameLayout.LayoutParams lp = (android.widget.FrameLayout.LayoutParams) mid.getLayoutParams();
-        if (show && (lp.width != logoW || lp.height != logoH || lp.gravity != (android.view.Gravity.TOP | android.view.Gravity.START))) {
+        int gravity = android.view.Gravity.TOP | android.view.Gravity.CENTER_HORIZONTAL;
+        if (show && (lp.width != logoW || lp.height != logoH || lp.gravity != gravity)) {
             lp.width = logoW;
             lp.height = logoH;
-            lp.gravity = android.view.Gravity.TOP | android.view.Gravity.START;
+            lp.gravity = gravity;
             mid.setLayoutParams(lp);
-        }
-        int left = show ? logoW + (int) (4 * dp) : (int) (8 * dp);
-        if (number.getPaddingLeft() != left) {
-            number.setPadding(left, number.getPaddingTop(), number.getPaddingRight(), number.getPaddingBottom());
         }
     }
 

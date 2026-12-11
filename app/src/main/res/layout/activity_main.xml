@@ -464,8 +464,7 @@
     <androidx.appcompat.widget.AppCompatTextView
         android:id="@+id/tvFrequency"
         android:layout_width="0dp"
-        android:layout_height="0dp"
-        android:gravity="center"
+        android:gravity="end|bottom"
         android:text="100.00"
         android:textColor="@color/white"
         android:textStyle="bold"
@@ -473,17 +472,18 @@
         android:paddingEnd="8dp"
         android:paddingBottom="0dp"
         android:includeFontPadding="false"
-        android:layout_marginTop="44dp"
-        android:layout_marginBottom="44dp"
+        android:layout_height="64dp"
+        android:layout_marginStart="48dp"
+        android:layout_marginEnd="68dp"
+        android:layout_marginBottom="10dp"
         app:autoSizeTextType="uniform"
         app:autoSizeMinTextSize="12sp"
-        app:autoSizeMaxTextSize="60sp"
+        app:autoSizeMaxTextSize="56sp"
         app:autoSizeStepGranularity="2sp"
         android:maxLines="1"
-        app:layout_constraintTop_toTopOf="@id/boxFrequency"
         app:layout_constraintBottom_toBottomOf="@id/boxFrequency"
-        app:layout_constraintStart_toStartOf="@id/guideline_col1"
-        app:layout_constraintEnd_toEndOf="@id/guideline_col2" />
+        app:layout_constraintStart_toStartOf="@id/boxFrequency"
+        app:layout_constraintEnd_toEndOf="@id/boxFrequency" />
     
     <!-- V17.1: ivDataActivity se ha vuelto a integrar dentro de boxIcons con posicionamiento corregido -->
 
@@ -763,16 +763,16 @@
             android:id="@+id/boxStationText"
             android:layout_width="match_parent"
             android:layout_height="match_parent"
-            android:gravity="center"
+            android:gravity="top|center_horizontal"
             android:orientation="vertical"
             android:visibility="gone">
 
-            <!-- Clock (12-hour, AM/PM) and the car's outside temperature, above the station. -->
+            <!-- Clock (12-hour, AM/PM) and the car's outside temperature, at the very top of the box. -->
             <LinearLayout
                 android:layout_width="match_parent"
-                android:layout_height="0dp"
-                android:layout_weight="1"
-                android:gravity="center"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="-8dp"
+                android:gravity="top|center_horizontal"
                 android:orientation="horizontal">
 
                 <TextClock

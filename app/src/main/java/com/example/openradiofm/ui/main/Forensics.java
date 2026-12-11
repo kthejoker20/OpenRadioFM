@@ -59,6 +59,22 @@ public final class Forensics {
             init(sApp, sDir);
             log("APP", "debug log switched on | net " + net());
         }
+        else {
+            // Personal build: switched off, the file is finished and closed, so a copy of it (an upload
+            // to Drive) reads the whole of it; one made while the file was open came back with junk.
+            final File dir = sDir;
+            IO.execute(() -> {
+                if (dir != null) {
+                    try {
+                        if (sOut == null) sOut = new java.io.FileOutputStream(new File(dir, FILE), true);
+                        sOut.write((new SimpleDateFormat("MM-dd HH:mm:ss.SSS", Locale.US).format(new Date())
+                                + "  [APP] debug log switched off\n").getBytes(java.nio.charset.StandardCharsets.UTF_8));
+                    } catch (Exception ignored) {
+                    }
+                }
+                close();
+            });
+        }
     }
 
     private static volatile File sDir;
