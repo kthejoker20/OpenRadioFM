@@ -983,7 +983,8 @@ public class MT8163Engine implements RadioEngine {
             if ("FM2".equals(curNorm) || "FM-2".equals(curNorm)) {
                 candidates = new String[] { "FM3", "FM1", "AM1", "FM2" };
             } else if ("FM3".equals(curNorm) || "FM-3".equals(curNorm)) {
-                candidates = new String[] { "FM1", "FM2", "AM1", "FM3" };
+                // Personal build: AM comes after FM3 (it was only a fallback, so the button never reached it).
+                candidates = new String[] { "AM1", "FM1", "FM2", "FM3" };
             } else if ("AM1".equals(curNorm) || "AM-1".equals(curNorm) || "AM".equals(curNorm)) {
                 candidates = new String[] { "FM1", "FM2", "FM3", "AM1" };
             } else {
