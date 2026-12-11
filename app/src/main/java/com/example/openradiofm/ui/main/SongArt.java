@@ -272,6 +272,19 @@ public final class SongArt {
     /** A line for the station text log, from outside this class. */
     public static void note(String line) { log(line); }
 
+    /**
+     * What a lookup makes of a text, without looking anything up: "ad", "not a song",
+     * "song: Part1 / Part2" (separator found; which part is the artist the lookup settles) or
+     * "whole line: Text" (no separator, searched as one). The replay test reports this for every line.
+     */
+    static String kind(String radioText, String names) {
+        final String t = clean(radioText, names);
+        final String[] parts = garbled(t) ? null : split(t);
+        if (adLike(radioText)) return "ad";
+        if (parts == null && (garbled(t) || !couldBeSong(t))) return "not a song";
+        return parts != null ? "song: " + parts[0] + " / " + parts[1] : "whole line: " + t;
+    }
+
     public static void lookup(String radioText, String names, Listener listener) {
         final String t = clean(radioText, names);
         final String[] parts = garbled(t) ? null : split(t);

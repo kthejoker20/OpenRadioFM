@@ -208,17 +208,7 @@ public final class StereoPanel {
     private long mCoverAt;
     private String mLoggedCover;
     private long mStateLoggedAt;
-    private String mPending = "";
-    private long mPendingSince;
-    private String mPsLine = "";
-    /** When the scrolled station name last made a whole line. */
-    private long mPsLineAt;
-    private long mRtAt;
-    private final PsScroll mScroll = new PsScroll();
-    /** How long a text must stay the same before it is looked up. */
-    private static final long STABLE_MS = 3_000;
-    /** A text with holes the stereo never fills in is looked up with them closed after this long. */
-    private static final long GAP_MS = 6_000;
+    private final SongTextPicker mPicker = new SongTextPicker();
     /** The song shown stays through this long of other text (the station switching to an ad mid-song). */
     private static final long HOLD_MS = 30_000;
     /** The last song shown, and when it was last current. */
@@ -246,55 +236,20 @@ public final class StereoPanel {
             mSongFreq = freq;
             mSongText = "";
             mSong = null;
-            mPending = "";
-            mPsLine = "";
-            mPsLineAt = 0;
             mHeld = null;
             mCover = null;
-            mRtAt = 0;
-            mScroll.reset();
         }
-        // Stations that scroll the song through the station name: put it back together.
-        String line = mScroll.feed(psNow, now);
-        if (line != null) {
-            mPsLine = line;
-            mPsLineAt = now;
-        }
-        final String names = psNow + " " + mScroll.names() + " " + stationNames(freq);
+        mPicker.station(freq);
+        final String names = psNow + " " + mPicker.scrollNames() + " " + stationNames(freq);
         // Ads and show promos in the radio text are not shown on the screen (the driver asked); the
         // text is still read here.
         if (rt != null) {
             boolean ad = !rtNow.isEmpty() && SongArt.adLike(rtNow);
             MainActivity.setVisibilityIfChanged(rt, ad ? View.INVISIBLE : View.VISIBLE);
         }
-        // The radio text when the station sends one, else the reassembled station name. A station that
-        // scrolls the song through its name while its radio text only repeats a slogan (94.1 WJJO):
-        // the scrolled song wins while it is recent.
-        String candidate;
-        boolean psSong = !mPsLine.isEmpty() && now - mPsLineAt < 6 * 60_000L && SongArt.songShaped(mPsLine, names);
-        if (!rtNow.isEmpty() && psSong && !SongArt.songShaped(rtNow, names)) {
-            mRtAt = now;
-            candidate = mPsLine;
-        } else if (!rtNow.isEmpty()) {
-            mRtAt = now;
-            candidate = rtNow;
-        } else {
-            candidate = (mRtAt == 0 || now - mRtAt > 15_000) ? mPsLine : mSongText;
-        }
-        // The stereo fills the text in pieces over a few seconds: look it up only once it has stayed
-        // the same for a while and has no holes left.
-        // Only the song part counts ("BIG FM - Open Arms - Journey" whose front changes every second).
-        String steady = SongArt.incomplete(candidate) ? candidate : SongArt.songCore(candidate);
-        if (!steady.equals(mPending)) {
-            mPending = steady;
-            mPendingSince = now;
-        }
-        // A text whose holes never fill in (The HOG leaves some) is looked up without the station's tag
-        // after GAP_MS, when the song part is whole.
-        String settled = !SongArt.incomplete(candidate) ? steady
-                : now - mPendingSince >= GAP_MS ? SongArt.closeGaps(candidate) : "";
-        if (!settled.isEmpty() && !settled.equals(mSongText) && now - mPendingSince >= STABLE_MS) {
-            candidate = settled;
+        String settled = mPicker.tick(psNow, rtNow, names, now);
+        if (settled != null) {
+            String candidate = settled;
             mSongText = candidate;
             mSong = null;
             final int forFreq = freq;
@@ -341,9 +296,9 @@ public final class StereoPanel {
             // No song matched: a song-shaped line is shown as sent; ads, show promos and slogans are not
             // (the driver asked).
             boolean shaped = SongArt.songShaped(text, names), ad = SongArt.adLike(text);
-            artist = shaped && !ad ? text : "";
+            artist = SongTextPicker.unmatchedShown(text, names);
             title = "";
-            why = text.isEmpty() ? "blank: no settled text" + (mPending.isEmpty() ? "" : " (waiting on [" + mPending + "])")
+            why = text.isEmpty() ? "blank: no settled text" + (mPicker.pending().isEmpty() ? "" : " (waiting on [" + mPicker.pending() + "])")
                     : ad ? "blank: ad-like [" + text + "]"
                     : !shaped ? "blank: not song-shaped [" + text + "]"
                     : "unmatched text as sent";
