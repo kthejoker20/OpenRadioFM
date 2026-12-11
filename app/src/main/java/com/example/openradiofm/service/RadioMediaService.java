@@ -151,6 +151,9 @@ public class RadioMediaService extends MediaBrowserServiceCompat {
     private volatile byte[] mNpLogoPng = null;
     private String mNpLogoKey = null;
     private volatile String mNpRt = "";
+    /** The radio text the station sends now and the station it came on (see onRdsText). */
+    private volatile String mNpLiveRt = "";
+    private volatile int mNpLiveRtFreq;
     private volatile String mNpArtist = null;
     private volatile String mNpSong = null;
     private volatile String mNpCoverUrl = null;
@@ -964,6 +967,10 @@ public class RadioMediaService extends MediaBrowserServiceCompat {
 
                 @Override
                 public void onRdsText(String text) {
+                    // Personal build: the text the station sends now, for the song lookup (never the one
+                    // saved from the last visit).
+                    mNpLiveRt = text == null ? "" : text.trim();
+                    mNpLiveRtFreq = getLiveFreqKhzOrDefault(0);
                     persistRtForCurrentFreq(text);
                     if (text != null && !text.trim().isEmpty()) mNpRdsAt = android.os.SystemClock.elapsedRealtime();
                     updateMetadataFromPrefs(getLiveFreqKhzOrDefault(0));
@@ -1913,7 +1920,9 @@ public class RadioMediaService extends MediaBrowserServiceCompat {
                         live != null ? live.rdsName : null, rt);
                 mNpPs = live != null ? live.rdsName : null;
                 mNpStation = stationNameForCarLink(mNpFreqKhz, nameForLogo);
-                String newRt = (rt != null) ? rt.trim() : "";
+                // Only the text this station sends now: the one saved from the last visit brought back a song
+                // from 8 minutes before (95.7, 12-11 12:16).
+                String newRt = mNpLiveRtFreq == mNpFreqKhz && mNpLiveRt != null ? mNpLiveRt : "";
                 // A new text: an obvious ad stays off CarLink's bar at once; the rest waits for its lookup.
                 if (!newRt.equals(mNpRt)) mNpRtHidden = com.example.openradiofm.ui.main.SongArt.adLike(newRt);
                 mNpRt = newRt;

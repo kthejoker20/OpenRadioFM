@@ -993,8 +993,12 @@ public class MT8163Engine implements RadioEngine {
             }
             Integer freq = mHiddenPlayer.getCurrentFreqKhz();
             if (freq == null || freq <= 0) freq = getCurrentFreq();
+            StringBuilder tried = new StringBuilder();
             for (String next : candidates) {
-                if (mHiddenPlayer.setUiBandKeepFreq(next, freq)) {
+                boolean ok = mHiddenPlayer.setUiBandKeepFreq(next, freq);
+                tried.append(' ').append(next).append(ok ? " ok" : " refused");
+                if (ok) {
+                    com.example.openradiofm.ui.main.Forensics.log("BAND", "button: on " + cur + " (" + freq + " kHz), tried" + tried);
                     if ("FM1".equals(next)) mLastUiBand = 0;
                     else if ("FM2".equals(next)) mLastUiBand = 1;
                     else if ("FM3".equals(next)) mLastUiBand = 2;
@@ -1022,6 +1026,8 @@ public class MT8163Engine implements RadioEngine {
             }
         }
         IRadioServiceAPI svc = mService;
+        com.example.openradiofm.ui.main.Forensics.log("BAND", "button: " + (mHiddenPlayer == null ? "no radio player" : "every band refused")
+                + ", asking the stereo radio app" + (svc == null ? " (not connected: nothing done)" : ""));
         if (svc == null) return;
         try {
             svc.onBandEvent();
@@ -1583,6 +1589,7 @@ public class MT8163Engine implements RadioEngine {
                 }
                 Log.i(TAG, "Sync UI band desde HiddenRadioPlayer (" + reason + "): " + ui + " -> " + idx);
             }
+            com.example.openradiofm.ui.main.Forensics.logChange("band", "BAND", "stereo says " + ui + " (" + reason + ")");
         } catch (Exception ignored) {}
     }
 
