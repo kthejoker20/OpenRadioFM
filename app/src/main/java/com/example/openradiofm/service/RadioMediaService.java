@@ -195,6 +195,13 @@ public class RadioMediaService extends MediaBrowserServiceCompat {
     private volatile Boolean mNpStereo = null;
     /** Personal build: when this frequency's station name or text last arrived (elapsedRealtime). */
     private volatile long mNpRdsAt = 0L;
+
+    /** Personal build: the station on now has sent RDS (a name or text) in the last 20 s; the screen's RDS light. */
+
+    public static boolean rdsLive() {
+        RadioMediaService s = sInstance;
+        return s != null && s.mNpRdsAt > 0 && android.os.SystemClock.elapsedRealtime() - s.mNpRdsAt < RDS_FRESH_MS;
+    }
     /**
      * Personal build: which text names the song and when it is ready, by the same rules as the radio
      * screen (SongTextPicker), checked every PICK_TICK_MS while the service runs.

@@ -150,6 +150,17 @@ public final class StereoPanel {
         TextView recent = mActivity.findViewById(R.id.btnRecent);
         if (recent != null && recent.getCurrentTextColor() != color) recent.setTextColor(color);
         ButtonLabels.update(mActivity, color);
+        // The RDS light: the station's name or text is coming in (AM never sends any).
+        TextView rdsLight = mActivity.findViewById(R.id.tvRdsLight);
+        if (rdsLight != null) {
+            // From the radio service: RDS heard in the last 20 s (the name on screen can be a saved one).
+            boolean sending = !am && com.example.openradiofm.service.RadioMediaService.rdsLive();
+            float alpha = sending ? 1f : 0.25f;
+            if (rdsLight.getAlpha() != alpha) rdsLight.setAlpha(alpha);
+            TextView st = mActivity.findViewById(R.id.ivStereoIcon);
+            int c = st != null ? st.getCurrentTextColor() : color;
+            if (rdsLight.getCurrentTextColor() != c) rdsLight.setTextColor(c);
+        }
         showSong(freq, stationLogo, color);
         logRadioText(freq);
         if (!am && mActivity.mRepository != null) {
