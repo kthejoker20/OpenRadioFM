@@ -127,6 +127,7 @@ public class RDSManager {
         mHasRdsLock = false;
 
         if (clearTexts) {
+            Forensics.log("RDS-IN", "screen station text wiped (reset)");
             if (tvRdsName != null) tvRdsName.setText("");
             if (tvRdsInfo != null) tvRdsInfo.setText("");
             if (tvPty != null) tvPty.setText(mContext.getString(R.string.pty_none));

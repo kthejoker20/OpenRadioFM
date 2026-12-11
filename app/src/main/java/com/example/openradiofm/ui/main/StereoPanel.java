@@ -331,16 +331,26 @@ public final class StereoPanel {
         } else {
             mHeld = null;
         }
-        String artist, title;
+        String artist, title, why;
         if (shown != null) {
             artist = shown.artist;
             title = shown.title;
+            why = mSong != null ? "screen lookup" : serviceHere ? "service lookup"
+                    : "held " + (now - mHeldAt) / 1000 + " s of " + HOLD_MS / 1000;
         } else {
             // No song matched: a song-shaped line is shown as sent; ads, show promos and slogans are not
             // (the driver asked).
-            artist = SongArt.songShaped(text, names) && !SongArt.adLike(text) ? text : "";
+            boolean shaped = SongArt.songShaped(text, names), ad = SongArt.adLike(text);
+            artist = shaped && !ad ? text : "";
             title = "";
+            why = text.isEmpty() ? "blank: no settled text" + (mPending.isEmpty() ? "" : " (waiting on [" + mPending + "])")
+                    : ad ? "blank: ad-like [" + text + "]"
+                    : !shaped ? "blank: not song-shaped [" + text + "]"
+                    : "unmatched text as sent";
         }
+        Forensics.logChange("show", "SHOW", String.format(java.util.Locale.US, "%.1f", freq / 1000.0)
+                + "  [" + artist + (title.isEmpty() ? "" : " / " + title) + "]  <- " + why
+                + "  | RT now [" + rtNow + "]" + (rt != null && rt.getVisibility() != View.VISIBLE ? " (hidden: ad-like)" : ""));
         if (tvArtist != null) {
             MainActivity.setTextIfChanged(tvArtist, artist);
             MainActivity.setVisibilityIfChanged(tvArtist, artist.isEmpty() ? View.GONE : View.VISIBLE);
@@ -413,7 +423,7 @@ public final class StereoPanel {
     private String mLogPs = "", mLogRt = "";
 
     /**
-     * What each station sends, appended to rds_text_log.txt in the logo folder (kept under 300 KB),
+     * What each station sends, written to the debug log (radio_debug_log.txt),
      * so a song that shows wrongly can be looked at later.
      */
     private void logRadioText(int freq) {
@@ -432,30 +442,10 @@ public final class StereoPanel {
                 + "  PS[" + ps + "]  RT[" + rt + "]" + (newFreq ? "  (tuned)" : ""));
     }
 
-    /** One timestamped line in rds_text_log.txt. */
+    /** One [RDS] line in the debug log (the power button's). */
     private void logLine(String text) {
-        if (mActivity.mRepository == null || !Forensics.on()) return; // personal build: the power button's debug log
-        final String line = new java.text.SimpleDateFormat("MM-dd HH:mm:ss", java.util.Locale.US).format(new java.util.Date())
-                + "  " + text + "\n";
-        final java.io.File dir = mActivity.mRepository.getPreferredLogoDir();
-        LOG_IO.execute(() -> {
-            try {
-                java.io.File f = new java.io.File(dir, "rds_text_log.txt");
-                if (f.length() > 300_000) {
-                    java.io.File old = new java.io.File(dir, "rds_text_log.old.txt");
-                    old.delete();
-                    f.renameTo(old);
-                }
-                try (java.io.FileWriter w = new java.io.FileWriter(f, true)) {
-                    w.write(line);
-                }
-            } catch (Exception ignored) {
-            }
-        });
+        Forensics.log("RDS", text);
     }
-
-    private static final java.util.concurrent.ExecutorService LOG_IO =
-            java.util.concurrent.Executors.newSingleThreadExecutor();
 
     private int textColor() {
         ThemeManager tm = mActivity.mThemeManager;

@@ -14,16 +14,29 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
 /**
- * Personal build: a step-by-step log of every song cover, from the web lookup to the big background,
- * written to cover_debug_log.txt next to rds_text_log.txt (kept under 500 KB, the older half in
- * cover_debug_log.old.txt). Says whether a missing cover was the network, the web site, or the app.
+ * Personal build: the one debug log, radio_debug_log.txt in the logo folder (kept under 1 MB, the older
+ * part in radio_debug_log.old.txt). What each station sends ([RDS-IN] by where it came from, [RDS] what
+ * the screen read), what the screen shows and why ([SHOW]), and every song cover from the web lookup to
+ * the big background. Says whether a missing song or cover was the station, the network, or the app.
  */
 public final class Forensics {
     private Forensics() {}
 
+    static final String FILE = "radio_debug_log.txt", OLD_FILE = "radio_debug_log.old.txt";
+
+    private static final java.util.Map<String, String> sLast = new java.util.concurrent.ConcurrentHashMap<>();
+
+    /** Like {@link #log}, but only when [what] differs from the last line under the same [key]. */
+    public static void logChange(String key, String area, String what) {
+        if (!ENABLED) return;
+        String v = what == null ? "" : what;
+        if (v.equals(sLast.put(key, v))) return;
+        log(area, v);
+    }
+
     /**
      * Personal build: switched by the power button (green = on), kept between restarts. Off: nothing is
-     * written (this log or rds_text_log.txt), no Android log is read, crashes are left to Android.
+     * written, no Android log is read, crashes are left to Android.
      */
     private static volatile boolean ENABLED = false;
     private static final String PREFS = "debug_log", KEY = "on";
@@ -79,7 +92,7 @@ public final class Forensics {
                 e.printStackTrace(new java.io.PrintWriter(sw));
                 File dir = sDir;
                 if (dir != null) {
-                    try (FileWriter w = new FileWriter(new File(dir, "cover_debug_log.txt"), true)) {
+                    try (FileWriter w = new FileWriter(new File(dir, FILE), true)) {
                         w.write(new SimpleDateFormat("MM-dd HH:mm:ss.SSS", Locale.US).format(new Date())
                                 + "  [CRASH] in thread " + thread.getName() + ": " + sw + "\n");
                     }
@@ -119,9 +132,9 @@ public final class Forensics {
                 + "  [" + area + "] " + what + "\n";
         IO.execute(() -> {
             try {
-                File f = new File(dir, "cover_debug_log.txt");
-                if (f.length() > 500_000) {
-                    File old = new File(dir, "cover_debug_log.old.txt");
+                File f = new File(dir, FILE);
+                if (f.length() > 1_000_000) {
+                    File old = new File(dir, OLD_FILE);
                     old.delete();
                     f.renameTo(old);
                 }

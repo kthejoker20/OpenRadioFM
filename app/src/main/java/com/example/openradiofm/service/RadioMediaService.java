@@ -1609,6 +1609,8 @@ public class RadioMediaService extends MediaBrowserServiceCompat {
             sNowPlayingArtist = mNpArtist;
             sNowPlayingSong = mNpSong;
             sNowPlayingFreq = mNpFreqKhz;
+            com.example.openradiofm.ui.main.Forensics.logChange("service-song", "SERVICE", "song for CarLink: ["
+                    + (mNpArtist == null ? "" : mNpArtist) + " / " + (mNpSong == null ? "" : mNpSong) + "] (" + mNpFreqKhz + " kHz)");
             if (mNpCoverUrl == null ? before != null : !mNpCoverUrl.equals(before)) {
                 com.example.openradiofm.ui.main.Forensics.log("SERVICE", "cover sent to CarLink -> " + mNpCoverUrl
                         + " (" + mNpFreqKhz + " kHz, " + mNpArtist + " / " + mNpSong + ")");

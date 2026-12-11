@@ -488,6 +488,7 @@ public class MT8163Engine implements RadioEngine {
         mHiddenPlayer = new HiddenRadioPlayer(new HiddenRadioPlayer.Listener() {
             @Override
             public void onRdsText(String text) {
+                com.example.openradiofm.ui.main.Forensics.logChange("in-rt-hidden", "RDS-IN", "RT from radio chip [" + text + "]" + (mIsOnlineStreamingActive ? " (dropped: streaming)" : ""));
                 // Personal build: while the internet stream plays, the song comes from the stream (it runs
                 // 30-60 s behind FM); FM's radio text would show the next song early and flip back.
                 if (mIsOnlineStreamingActive) return;
@@ -496,6 +497,7 @@ public class MT8163Engine implements RadioEngine {
 
             @Override
             public void onRdsName(String name) {
+                com.example.openradiofm.ui.main.Forensics.logChange("in-ps-hidden", "RDS-IN", "PS from radio chip [" + name + "]");
                 if (mCallback != null) mCallback.onRdsName(name);
             }
 
@@ -724,6 +726,7 @@ public class MT8163Engine implements RadioEngine {
     }
 
     private void resetRdsUI() {
+        com.example.openradiofm.ui.main.Forensics.log("RDS-IN", "station text cleared (tune/reset)");
         if (mCallback != null) {
             mCallback.onRdsName("");
             mCallback.onRdsText("");
@@ -1508,9 +1511,11 @@ public class MT8163Engine implements RadioEngine {
                 mCallback.onStereoChanged("1".equals(data));
                 break;
             case 103:
+                com.example.openradiofm.ui.main.Forensics.logChange("in-ps-aidl", "RDS-IN", "PS from stereo radio app [" + data + "]");
                 mCallback.onRdsName(data);
                 break;
             case 104:
+                com.example.openradiofm.ui.main.Forensics.logChange("in-rt-aidl", "RDS-IN", "RT from stereo radio app [" + data + "]" + (mIsOnlineStreamingActive ? " (dropped: streaming)" : ""));
                 if (mIsOnlineStreamingActive) break; // the stream's own song titles win while streaming
                 mCallback.onRdsText(data);
                 break;
