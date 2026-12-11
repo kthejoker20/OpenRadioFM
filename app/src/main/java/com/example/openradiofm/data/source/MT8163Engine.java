@@ -671,25 +671,7 @@ public class MT8163Engine implements RadioEngine {
             }
         } catch (Exception ignored) {}
 
-        if (mHiddenPlayer != null) {
-            String bandName;
-            if (target == 1) bandName = "FM2";
-            else if (target == 2) bandName = "FM3";
-            else if (target == 3 || target == 4) bandName = "AM1"; // AM2 no siempre existe en HCN
-            else bandName = "FM1";
-            Integer freq = mHiddenPlayer.getCurrentFreqKhz();
-            if (freq == null || freq <= 0) freq = getCurrentFreq();
-            boolean ok = mHiddenPlayer.setUiBandKeepFreq(bandName, freq);
-            if (ok) {
-                if (mCallback != null) mCallback.onBandChanged(mLastUiBand);
-                ensurePollingThread();
-                if (mPollingHandler != null) {
-                    mPollingHandler.postDelayed(() -> syncUiBandFromHiddenPlayer("setBand"), 120);
-                }
-                Log.i(TAG, "setBand: RadioPlayer UI band -> " + bandName + " (target=" + target + ")");
-                return;
-            }
-        }
+        if (mHiddenPlayer != null && switchBand(target, "picked")) return;
         if (mCallback != null) mCallback.onBandChanged(mLastUiBand);
         Log.d(TAG, "setBand: cache UI band=" + mLastUiBand + " (sin RadioPlayer)");
     }
@@ -971,59 +953,84 @@ public class MT8163Engine implements RadioEngine {
         }
     }
 
+
+    private static boolean sBandNamesLogged;
+
+    /**
+     * Personal build: the stereo on band [target] (0-2 = FM1-FM3, 3 = AM), on a frequency of that band:
+     * AM goes to the last AM station (530 kHz the first time), FM back to the last FM one. The stereo
+     * ignored AM on an FM frequency. False when the stereo has no such band.
+     */
+    private boolean switchBand(int target, String why) {
+        if (mHiddenPlayer == null) return false;
+        if (!sBandNamesLogged) {
+            sBandNamesLogged = true;
+            com.example.openradiofm.ui.main.Forensics.log("BAND", "the stereo's bands: " + mHiddenPlayer.bandNames());
+        }
+        String cur = mHiddenPlayer.getUiBandName();
+        boolean am = target >= 3;
+        String name = am ? (mHiddenPlayer.hasBand("AM1") ? "AM1" : mHiddenPlayer.hasBand("AM") ? "AM" : null)
+                : target == 1 ? "FM2" : target == 2 ? "FM3" : "FM1";
+        if (name == null || !mHiddenPlayer.hasBand(name)) {
+            com.example.openradiofm.ui.main.Forensics.log("BAND", why + ": the stereo has no " + (am ? "AM" : name) + " band");
+            return false;
+        }
+        Integer now = mHiddenPlayer.getCurrentFreqKhz();
+        if (now == null || now <= 0) now = getCurrentFreq();
+        android.content.SharedPreferences p = mContext != null
+                ? mContext.getSharedPreferences("RadioPresets", android.content.Context.MODE_PRIVATE) : null;
+        boolean nowAm = now >= 520 && now <= 1710;
+        if (p != null && now > 0) p.edit().putInt(nowAm ? "mt_last_am_khz" : "mt_last_fm_khz", now).apply();
+        int freq;
+        if (am) freq = nowAm ? now : p != null ? p.getInt("mt_last_am_khz", 530) : 530;
+        else freq = !nowAm && now > 0 ? now : p != null ? p.getInt("mt_last_fm_khz", 87500) : 87500;
+        boolean ok = mHiddenPlayer.setUiBandKeepFreq(name, freq);
+        com.example.openradiofm.ui.main.Forensics.log("BAND", why + ": " + cur + " (" + now + " kHz) -> " + name + " on " + freq
+                + " kHz" + (ok ? "" : " refused"));
+        if (!ok) return false;
+        mLastUiBand = am ? 3 : target;
+        if (p != null) p.edit().putInt("pref_last_band", mLastUiBand).apply();
+        if (freq != now) resetRdsUI();
+        if (mCallback != null) {
+            mCallback.onBandChanged(mLastUiBand);
+            if (freq != now) mCallback.onFrequencyChanged(freq);
+        }
+        if (mPreferDirectRadioPlayer) startDirectFreqPolling();
+        ensurePollingThread();
+        if (mPollingHandler != null) {
+            mPollingHandler.postDelayed(() -> {
+                String after = mHiddenPlayer != null ? mHiddenPlayer.getUiBandName() : null;
+                Integer f = mHiddenPlayer != null ? mHiddenPlayer.getCurrentFreqKhz() : null;
+                com.example.openradiofm.ui.main.Forensics.log("BAND", "after " + why + ": the stereo is on " + after + " " + f + " kHz");
+                if (am && (after == null || !after.toUpperCase(java.util.Locale.US).startsWith("AM"))) {
+                    // The stereo stayed on FM: let its own radio app step the band once.
+                    IRadioServiceAPI svc = mService;
+                    com.example.openradiofm.ui.main.Forensics.log("BAND", "AM not taken: asking the stereo radio app"
+                            + (svc == null ? " (not connected)" : ""));
+                    if (svc != null) {
+                        try { svc.onBandEvent(); } catch (Exception e) {
+                            com.example.openradiofm.ui.main.Forensics.log("BAND", "stereo radio app: " + e);
+                        }
+                    }
+                    mPollingHandler.postDelayed(() -> syncUiBandFromHiddenPlayer("after AM fallback"), 600);
+                } else {
+                    syncUiBandFromHiddenPlayer(why);
+                }
+            }, 600);
+        }
+        return true;
+    }
+
     @Override
     public void bandCycle() {
         // Para 8581a/HCN: incluso cuando NO estamos en modo "mcu_direct", la banda del sistema puede quedarse en FM2
         // y el AIDL no siempre notifica band changes. Si RadioPlayer está disponible, forzamos el ciclo aquí.
+        // Personal build: FM1 -> FM2 -> FM3 -> AM -> FM1 (AM was only a fallback before, never reached).
         if (mHiddenPlayer != null) {
-            // Ciclo tolerante: FM1 -> FM2 -> (FM3 si existe) -> FM1. Si falla, caer a FM1 o AM1 si existe.
-            String cur = mHiddenPlayer.getUiBandName();
-            String curNorm = cur != null ? cur.trim().toUpperCase(java.util.Locale.US) : null;
-            String[] candidates;
-            if ("FM2".equals(curNorm) || "FM-2".equals(curNorm)) {
-                candidates = new String[] { "FM3", "FM1", "AM1", "FM2" };
-            } else if ("FM3".equals(curNorm) || "FM-3".equals(curNorm)) {
-                // Personal build: AM comes after FM3 (it was only a fallback, so the button never reached it).
-                candidates = new String[] { "AM1", "FM1", "FM2", "FM3" };
-            } else if ("AM1".equals(curNorm) || "AM-1".equals(curNorm) || "AM".equals(curNorm)) {
-                candidates = new String[] { "FM1", "FM2", "FM3", "AM1" };
-            } else {
-                // FM1 o null -> FM2 (comportamiento histórico)
-                candidates = new String[] { "FM2", "FM3", "FM1", "AM1" };
-            }
-            Integer freq = mHiddenPlayer.getCurrentFreqKhz();
-            if (freq == null || freq <= 0) freq = getCurrentFreq();
-            StringBuilder tried = new StringBuilder();
-            for (String next : candidates) {
-                boolean ok = mHiddenPlayer.setUiBandKeepFreq(next, freq);
-                tried.append(' ').append(next).append(ok ? " ok" : " refused");
-                if (ok) {
-                    com.example.openradiofm.ui.main.Forensics.log("BAND", "button: on " + cur + " (" + freq + " kHz), tried" + tried);
-                    if ("FM1".equals(next)) mLastUiBand = 0;
-                    else if ("FM2".equals(next)) mLastUiBand = 1;
-                    else if ("FM3".equals(next)) mLastUiBand = 2;
-                    else if ("AM1".equals(next) || "AM".equals(next)) mLastUiBand = 3;
-                    if (mCallback != null) mCallback.onBandChanged(mLastUiBand);
-                    // Alinear persistencia para que el próximo arranque no caiga a FM1 vacío/FMx inconsistente.
-                    try {
-                        if (mContext != null) {
-                            mContext.getSharedPreferences("RadioPresets", android.content.Context.MODE_PRIVATE)
-                                    .edit().putInt("pref_last_band", mLastUiBand).apply();
-                        }
-                    } catch (Exception ignored) {}
-                    // Si estamos en modo directo, también hacemos polling directo de freq.
-                    if (mPreferDirectRadioPlayer) {
-                        startDirectFreqPolling();
-                    } else {
-                        // En modo AIDL, solo re-sincronizar banda tras un tick.
-                        ensurePollingThread();
-                        if (mPollingHandler != null) {
-                            mPollingHandler.postDelayed(() -> syncUiBandFromHiddenPlayer("bandCycle"), 120);
-                        }
-                    }
-                    return;
-                }
-            }
+            int cur = parseUiBandToIndex(mHiddenPlayer.getUiBandName());
+            if (cur < 0) cur = mLastUiBand;
+            int next = cur >= 3 ? 0 : cur + 1;
+            if (switchBand(next, "button")) return;
         }
         IRadioServiceAPI svc = mService;
         com.example.openradiofm.ui.main.Forensics.log("BAND", "button: " + (mHiddenPlayer == null ? "no radio player" : "every band refused")

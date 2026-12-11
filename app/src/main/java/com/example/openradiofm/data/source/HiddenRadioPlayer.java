@@ -123,6 +123,23 @@ public class HiddenRadioPlayer {
         return band != null ? band.toString() : null;
     }
 
+    /** Personal build: the stereo's own names for its bands ("FM1 FM2 FM3 AM1 ..."), or "" when unknown. */
+    public String bandNames() {
+        try {
+            Class<?> cls = (mBandEnumClass != null) ? mBandEnumClass : Class.forName("android.radio.RadioPlayer$BAND");
+            StringBuilder b = new StringBuilder();
+            for (Object o : cls.getEnumConstants()) b.append(b.length() > 0 ? " " : "").append(o);
+            return b.toString();
+        } catch (Exception e) {
+            return "";
+        }
+    }
+
+    /** Personal build: whether the stereo has a band called [name]. */
+    public boolean hasBand(String name) {
+        return getBandEnumByName(name) != null;
+    }
+
     private Object getBandEnumByName(String name) {
         if (name == null) return null;
         try {

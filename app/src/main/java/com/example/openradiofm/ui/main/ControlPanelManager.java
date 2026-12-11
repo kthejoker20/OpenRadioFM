@@ -172,6 +172,22 @@ public class ControlPanelManager {
             });
 
             btnBand.setOnLongClickListener(v -> {
+                // Personal build: on the MT8163 a long press picks the band from a list.
+                if (mActivity.mEngine != null && mActivity.mEngine.getEngineName().equals("MT8163")) {
+                    android.widget.PopupMenu menu = new android.widget.PopupMenu(mActivity, v);
+                    String[] names = {"FM1", "FM2", "FM3", "AM"};
+                    int cur = mActivity.mEngine.getCurrentBand();
+                    for (int i = 0; i < names.length; i++) {
+                        menu.getMenu().add(0, i, i, (i == Math.min(cur, 3) ? "\u2713 " : "") + names[i]);
+                    }
+                    menu.setOnMenuItemClickListener(item -> {
+                        Forensics.log("BAND", "picked " + names[item.getItemId()] + " from the band list");
+                        mActivity.mEngine.setBand(item.getItemId());
+                        return true;
+                    });
+                    menu.show();
+                    return true;
+                }
                 if (mActivity.mEngine != null && mActivity.mEngine.getEngineName().equals("MTK8259_8667")) {
                     boolean amEnabled = mActivity.mPrefs.getBoolean("pref_enable_am", true);
                     if (!amEnabled) {
