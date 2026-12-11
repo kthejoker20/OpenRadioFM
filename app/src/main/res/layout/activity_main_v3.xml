@@ -147,9 +147,9 @@
                 </LinearLayout>
                 <LinearLayout android:gravity="center" android:orientation="horizontal" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginStart="8.0dp">
                     <ImageView android:id="@+id/ivFavoriteIndicator" android:visibility="gone" android:layout_width="56.0dp" android:layout_height="56.0dp" android:src="@drawable/radio_icon_p01" android:scaleType="fitCenter" android:alpha="0.8" android:layout_marginEnd="4.0dp" />
-                    <ImageView android:id="@+id/ivAfIcon" android:visibility="visible" android:layout_width="56.0dp" android:layout_height="56.0dp" android:src="@drawable/rds_af_n" android:scaleType="fitCenter" android:alpha="0.2" android:layout_marginEnd="4.0dp" />
-                    <ImageView android:id="@+id/ivTaIcon" android:visibility="visible" android:layout_width="56.0dp" android:layout_height="56.0dp" android:src="@drawable/rds_ta_n" android:scaleType="fitCenter" android:alpha="0.2" android:layout_marginEnd="4.0dp" />
-                    <ImageView android:id="@+id/ivTpIcon" android:visibility="visible" android:layout_width="56.0dp" android:layout_height="56.0dp" android:src="@drawable/rds_tp_n" android:scaleType="fitCenter" android:alpha="0.2" />
+                    <ImageView android:id="@+id/ivAfIcon" android:visibility="gone" android:layout_width="56.0dp" android:layout_height="56.0dp" android:src="@drawable/rds_af_n" android:scaleType="fitCenter" android:alpha="0.2" android:layout_marginEnd="4.0dp" />
+                    <ImageView android:id="@+id/ivTaIcon" android:visibility="gone" android:layout_width="56.0dp" android:layout_height="56.0dp" android:src="@drawable/rds_ta_n" android:scaleType="fitCenter" android:alpha="0.2" android:layout_marginEnd="4.0dp" />
+                    <ImageView android:id="@+id/ivTpIcon" android:visibility="gone" android:layout_width="56.0dp" android:layout_height="56.0dp" android:src="@drawable/rds_tp_n" android:scaleType="fitCenter" android:alpha="0.2" />
                 </LinearLayout>
                 <androidx.appcompat.widget.AppCompatTextView
                     android:id="@+id/ivUnitLabel"

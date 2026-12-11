@@ -531,6 +531,12 @@ public class MT8163Engine implements RadioEngine {
         boolean rdsOk = mHiddenPlayer.init();
         Log.d(TAG, "HiddenRadioPlayer init: " + (rdsOk ? "OK" : "FAIL"));
         if (rdsOk) warnIfNotUsaRegion(context, mHiddenPlayer.getRegion());
+        if (rdsOk) {
+            // Personal build: AF and TA make the stereo hunt the dial for other frequencies and traffic
+            // stations US stations do not send; their buttons are gone, so they are kept off.
+            mHiddenPlayer.setAF(false);
+            mHiddenPlayer.setTA(false);
+        }
 
         // V18.4: Setup AudioFocus Listener (igual que en K706)
         mAudioManager = (android.media.AudioManager) context.getSystemService(Context.AUDIO_SERVICE);

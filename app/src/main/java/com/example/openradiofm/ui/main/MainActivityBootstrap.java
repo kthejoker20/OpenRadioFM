@@ -448,6 +448,11 @@ final class MainActivityBootstrap {
     }
 
     private static void wireRdsIconsAndStereoToggle(MainActivity a) {
+        // Personal build: the AF, TA and TP circles are gone; on this stereo AF and TA only sent it
+        // hunting the dial, and TP did nothing.
+        for (View icon : new View[]{a.ivAfIcon, a.ivTaIcon, a.ivTpIcon}) {
+            if (icon != null) icon.setVisibility(View.GONE);
+        }
         // V9.9: RDS Icons must be dimmed by default, not gone.
         // V5.0: RDS Icons - Ahora usan a.mEngine (sin bifurcación por modo)
         if (a.ivAfIcon != null) {

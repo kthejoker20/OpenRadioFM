@@ -416,7 +416,7 @@
                 android:layout_height="40dp"
                 android:layout_marginEnd="2dp"
                 android:scaleType="fitCenter"
-                android:visibility="visible"
+                android:visibility="gone"
                 android:alpha="0.2"
                 android:src="@drawable/rds_af_n" />
     
@@ -426,7 +426,7 @@
                 android:layout_height="40dp"
                 android:layout_marginEnd="2dp"
                 android:scaleType="fitCenter"
-                android:visibility="visible"
+                android:visibility="gone"
                 android:alpha="0.2"
                 android:src="@drawable/rds_ta_n" />
     
@@ -435,7 +435,7 @@
                 android:layout_width="40dp"
                 android:layout_height="40dp"
                 android:scaleType="fitCenter"
-                android:visibility="visible"
+                android:visibility="gone"
                 android:alpha="0.2"
                 android:src="@drawable/rds_tp_n" />
         </LinearLayout>
