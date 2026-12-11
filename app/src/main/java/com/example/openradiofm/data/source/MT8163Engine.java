@@ -492,7 +492,7 @@ public class MT8163Engine implements RadioEngine {
                 // Personal build: while the internet stream plays, the song comes from the stream (it runs
                 // 30-60 s behind FM); FM's radio text would show the next song early and flip back.
                 if (mIsOnlineStreamingActive) return;
-                if (mCallback != null) mCallback.onRdsText(text);
+                offerRt("radio chip", text);
             }
 
             @Override
@@ -725,7 +725,34 @@ public class MT8163Engine implements RadioEngine {
         startFreqPolling();
     }
 
+    // Personal build: the radio text held steady (see RtHold): scraps, holes and wipes stay off the screen.
+    private final RtHold mRtHold = new RtHold();
+    private volatile int mRtHoldFreq;
+    private final Handler mRtHandler = new Handler(android.os.Looper.getMainLooper());
+    private final Runnable mRtDue = this::rtDue;
+
+    private void offerRt(String source, String text) {
+        String pass = mRtHold.offer(source, text, android.os.SystemClock.elapsedRealtime());
+        if (pass != null) passRt(pass, source);
+        mRtHandler.removeCallbacks(mRtDue);
+        mRtHandler.postDelayed(mRtDue, RtHold.WHOLE_MS + 100);
+    }
+
+    private void rtDue() {
+        String pass = mRtHold.due(android.os.SystemClock.elapsedRealtime());
+        if (pass != null) passRt(pass, "held still");
+        // Texts with holes or scraps wait longer: look again until they are passed on or replaced.
+        mRtHandler.removeCallbacks(mRtDue);
+        if (mRtHold.waiting()) mRtHandler.postDelayed(mRtDue, 1_000);
+    }
+
+    private void passRt(String text, String why) {
+        com.example.openradiofm.ui.main.Forensics.log("RDS-IN", "RT passed on (" + why + ") [" + text + "]");
+        if (mCallback != null && !mIsOnlineStreamingActive) mCallback.onRdsText(text);
+    }
+
     private void resetRdsUI() {
+        mRtHold.reset();
         com.example.openradiofm.ui.main.Forensics.log("RDS-IN", "station text cleared (tune/reset)");
         if (mCallback != null) {
             mCallback.onRdsName("");
@@ -760,6 +787,7 @@ public class MT8163Engine implements RadioEngine {
                 int f = freqKhz.getAsInt();
                 if (f > 0 && f != mLastPolledFreq) {
                     mLastPolledFreq = f;
+                    if (f != mRtHoldFreq) { mRtHoldFreq = f; mRtHold.reset(); }
                     if (mCallback != null) {
                         mCallback.onFrequencyChanged(f);
                     }
@@ -1496,7 +1524,11 @@ public class MT8163Engine implements RadioEngine {
 
         switch (code) {
             case 100:
-                try { mCallback.onFrequencyChanged(Integer.parseInt(data)); }
+                try {
+                    int f = Integer.parseInt(data);
+                    if (f != mRtHoldFreq) { mRtHoldFreq = f; mRtHold.reset(); }
+                    mCallback.onFrequencyChanged(f);
+                }
                 catch (NumberFormatException ignored) {}
                 break;
             case 101:
@@ -1517,7 +1549,7 @@ public class MT8163Engine implements RadioEngine {
             case 104:
                 com.example.openradiofm.ui.main.Forensics.logChange("in-rt-aidl", "RDS-IN", "RT from stereo radio app [" + data + "]" + (mIsOnlineStreamingActive ? " (dropped: streaming)" : ""));
                 if (mIsOnlineStreamingActive) break; // the stream's own song titles win while streaming
-                mCallback.onRdsText(data);
+                offerRt("stereo radio app", data);
                 break;
             case 105:
                 mCallback.onRdsPty(data);
