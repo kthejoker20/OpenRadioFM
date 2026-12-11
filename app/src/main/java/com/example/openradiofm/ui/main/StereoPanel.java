@@ -149,6 +149,7 @@ public final class StereoPanel {
         int color = textColor();
         TextView recent = mActivity.findViewById(R.id.btnRecent);
         if (recent != null && recent.getCurrentTextColor() != color) recent.setTextColor(color);
+        ButtonLabels.update(mActivity, color);
         showSong(freq, stationLogo, color);
         logRadioText(freq);
         if (!am && mActivity.mRepository != null) {

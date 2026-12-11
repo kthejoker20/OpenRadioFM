@@ -286,6 +286,12 @@ public class ThemeManager {
                     View box = mActivity.findViewById(R.id.boxAutoScan);
                     if (box != null) continue;
                 }
+                if (id == R.id.btnLocDx) {
+                    // Personal build: inside the scan card it has no glass of its own.
+                    View loc = mActivity.findViewById(R.id.btnLocDx);
+                    View box = mActivity.findViewById(R.id.boxAutoScan);
+                    if (loc != null && box instanceof android.view.ViewGroup && isInside(loc, box)) continue;
+                }
                 View v;
                 if (id == R.id.btnAutoScan) {
                     View box = mActivity.findViewById(R.id.boxAutoScan);
@@ -326,5 +332,13 @@ public class ThemeManager {
             mListener.onSkinApplied(skin);
         }
         */
+    }
+
+    /** Personal build: [child] sits somewhere inside [parent]. */
+    private static boolean isInside(View child, View parent) {
+        for (android.view.ViewParent p = child.getParent(); p != null; p = p.getParent()) {
+            if (p == parent) return true;
+        }
+        return false;
     }
 }

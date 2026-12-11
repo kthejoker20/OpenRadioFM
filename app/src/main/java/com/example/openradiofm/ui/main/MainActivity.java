@@ -1534,6 +1534,11 @@ public class MainActivity extends AppCompatActivity implements RadioUiHost {
                     isLocal ? R.drawable.radio_loc_p : R.drawable.radio_loc_n);
         }
         retintControlButtonForCurrentSkin(mUiMediator.btnLocDx);
+        // Personal build: the label under the symbol (its colour: ButtonLabels).
+        android.widget.TextView label = findViewById(R.id.tvLocDxLabel);
+        if (label != null) {
+            setTextIfChanged(label, isLocal ? "LOCAL" : "DISTANT");
+        }
     }
 
     /**
