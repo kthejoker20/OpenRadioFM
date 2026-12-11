@@ -64,6 +64,25 @@ public class RtHoldTest {
         assertEquals("Song One - Artist (app)", h.due(RtHold.WHOLE_MS + 500));
     }
 
+    /** Lines from radio_debug_log, 2026-12-11 07:22 and 07:34. */
+    @Test
+    public void aHalfSwappedTextWaitsLonger() {
+        RtHold h = new RtHold();
+        h.offer(CHIP, "Milwaukee's Home For The Holidays", 0);
+        h.due(RtHold.WHOLE_MS);
+        assertNull(h.offer(CHIP, "Milwaukee's y Ea For The Holidays", 10_000));
+        assertNull(h.due(10_000 + 14_000));
+        assertEquals("Milwaukee's y Ea For The Holidays", h.due(10_000 + RtHold.MIXED_MS));
+    }
+
+    @Test
+    public void mixedFindsOldPiecesInTheirSlots() {
+        assertEquals(true, RtHold.mixed("Milwaukee's - Li& 90s", "95.7 BIG FM - Listen To Your Heart - Roxette"));
+        assertEquals(true, RtHold.mixed("Milw3 - Jimmy Eat Wo The- Laidayhris", "Milwaukee's y Ea For The Holidays"));
+        assertEquals(false, RtHold.mixed("95.7 BIG FM - Listen To Your Heart - Roxette", "95.7 BIG FM - It's My Life - Bon Jovi"));
+        assertEquals(false, RtHold.mixed("B97.3 - Jimmy Eat World - Last Christmas", "NicoletLaw.com  Injured? Get Nicolet! - B97.3"));
+    }
+
     @Test
     public void resetForgetsTheStation() {
         RtHold h = new RtHold();

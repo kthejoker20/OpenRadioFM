@@ -39,21 +39,29 @@ public class RdsReplayTest {
     private static final long TICK_MS = 500;
     /** A longer silence in a log is a new drive: the station starts over. */
     private static final long NEW_SESSION_MS = 10 * 60_000L;
+    private static final Pattern RAW = Pattern.compile(
+            "^(\\d\\d)-(\\d\\d) (\\d\\d):(\\d\\d):(\\d\\d)(?:\\.\\d+)?\\s+\\[RDS-IN\\] (PS|RT) from (radio chip|stereo radio app) \\[(.*)\\](?: \\(dropped: streaming\\))?$");
+    private static final Pattern RESET = Pattern.compile(
+            "^(\\d\\d)-(\\d\\d) (\\d\\d):(\\d\\d):(\\d\\d)(?:\\.\\d+)?\\s+\\[RDS-IN\\] station text cleared.*");
     private static final Pattern LINE = Pattern.compile(
             "^(\\d\\d)-(\\d\\d) (\\d\\d):(\\d\\d):(\\d\\d)(?:\\.\\d+)?\\s+(?:\\[RDS\\]\\s+)?(\\d{2,4}\\.\\d)\\s+PS\\[(.*?)\\]\\s+RT\\[(.*)\\](?:\\s+\\(tuned\\))?\\s*$");
 
+    /**
+     * One logged moment. Old logs: what the screen showed (PS and RT together, [source] "screen").
+     * New logs: what the stereo sent, before the hold ([source] "radio chip" / "stereo radio app";
+     * [ps] or [rt] null when that line was not about it).
+     */
     private static final class Ev {
-        final long t;
-        final int khz;
-        final String ps, rt;
-        final boolean alreadyHeld;
+        long t;
+        int khz;
+        final String ps, rt, source;
 
-        Ev(long t, int khz, String ps, String rt, boolean held) {
+        Ev(long t, int khz, String ps, String rt, String source) {
             this.t = t;
             this.khz = khz;
             this.ps = ps;
             this.rt = rt;
-            this.alreadyHeld = held;
+            this.source = source;
         }
     }
 
@@ -123,11 +131,11 @@ public class RdsReplayTest {
         RtHold rtHold = new RtHold();
         SongTextPicker picker = new SongTextPicker();
         int freq = 0;
-        String ps = "", rawRt = "", shownRt = "";
-        boolean fileHeld = false;
+        String ps = "", shownRt = "";
         long now = 0;
         for (int i = 0; i < events.size(); i++) {
             Ev ev = events.get(i);
+            if (ev.khz <= 0) continue;
             if (ev.t - now > NEW_SESSION_MS || ev.khz != freq) {
                 // A new station (or a new drive): as on a tune.
                 freq = ev.khz;
@@ -135,25 +143,24 @@ public class RdsReplayTest {
                 picker.station(-1);
                 picker.station(freq);
                 ps = "";
-                rawRt = "";
                 shownRt = "";
             }
             now = ev.t;
-            fileHeld = ev.alreadyHeld;
-            ps = ev.ps;
-            rawRt = ev.rt;
+            if (ev.ps != null) ps = ev.ps;
             Tally tally = byFreq.computeIfAbsent(String.format(Locale.US, "%.1f", freq / 1000.0), k -> new Tally());
-            String nextRt = rawRt;
-            if (hold && !fileHeld) {
-                rtHold.offer("log", rawRt, now);
-                nextRt = rtHold.shown();
+            if (ev.rt != null) {
+                if (hold) {
+                    rtHold.offer(ev.source, ev.rt, now);
+                    shownRt = show(tally, shownRt, rtHold.shown(), now);
+                } else if (!ev.rt.trim().isEmpty() || ev.source.equals("screen")) {
+                    shownRt = show(tally, shownRt, ev.rt.trim(), now);
+                }
             }
-            shownRt = show(tally, shownRt, nextRt, now);
             // Ticks until the next line (the screen refreshes every TICK_MS; the log only notes changes).
             long until = i + 1 < events.size() && events.get(i + 1).t - now <= NEW_SESSION_MS
                     ? events.get(i + 1).t : now + 20_000;
             for (long t = now; t < until; t += TICK_MS) {
-                if (hold && !fileHeld) {
+                if (hold) {
                     rtHold.due(t);
                     shownRt = show(tally, shownRt, rtHold.shown(), t);
                 }
@@ -192,6 +199,12 @@ public class RdsReplayTest {
                 (s / 3600) % 24, (s / 60) % 60, s % 60);
     }
 
+    private static long time(Matcher m) {
+        return ((((Integer.parseInt(m.group(1)) - 1) * 31L + Integer.parseInt(m.group(2)) - 1) * 24
+                + Integer.parseInt(m.group(3))) * 60 + Integer.parseInt(m.group(4))) * 60_000L
+                + Integer.parseInt(m.group(5)) * 1000L;
+    }
+
     private static List<Ev> readLogs() throws Exception {
         URL dir = RdsReplayTest.class.getClassLoader().getResource("rds_logs");
         assertTrue("rds_logs/ missing from test resources", dir != null);
@@ -201,18 +214,35 @@ public class RdsReplayTest {
         Map<String, Ev> seen = new LinkedHashMap<>();
         List<Ev> out = new ArrayList<>();
         for (File f : files) {
-            // A log from a build that already holds the radio text steady says so ("RT passed on").
-            boolean held = new String(Files.readAllBytes(f.toPath()), StandardCharsets.UTF_8).contains("RT passed on");
+            // New logs carry what the stereo sent ([RDS-IN]); their [RDS] lines then only give the station.
+            boolean raw = new String(Files.readAllBytes(f.toPath()), StandardCharsets.UTF_8).contains("[RDS-IN] RT from");
+            List<Ev> unknownFreq = new ArrayList<>();
+            int freq = 0;
             try (BufferedReader r = new BufferedReader(new InputStreamReader(new java.io.FileInputStream(f), StandardCharsets.UTF_8))) {
                 String line;
                 while ((line = r.readLine()) != null) {
-                    Matcher m = LINE.matcher(line);
+                    Matcher m;
+                    if (raw && (m = RESET.matcher(line)).matches()) {
+                        freq = 0; // the next [RDS] line names the new station
+                        continue;
+                    }
+                    if (raw && (m = RAW.matcher(line)).matches()) {
+                        boolean isPs = m.group(6).equals("PS");
+                        Ev ev = new Ev(time(m), freq, isPs ? m.group(8) : null, isPs ? null : m.group(8), m.group(7));
+                        out.add(ev);
+                        if (freq == 0) unknownFreq.add(ev);
+                        continue;
+                    }
+                    m = LINE.matcher(line);
                     if (!m.matches()) continue;
-                    long t = ((((Integer.parseInt(m.group(1)) - 1) * 31L + Integer.parseInt(m.group(2)) - 1) * 24
-                            + Integer.parseInt(m.group(3))) * 60 + Integer.parseInt(m.group(4))) * 60_000L
-                            + Integer.parseInt(m.group(5)) * 1000L;
                     int khz = Math.round(Float.parseFloat(m.group(6)) * 1000);
-                    Ev ev = new Ev(t, khz, m.group(7), m.group(8), held);
+                    if (raw) {
+                        freq = khz;
+                        for (Ev e : unknownFreq) e.khz = khz;
+                        unknownFreq.clear();
+                        continue;
+                    }
+                    Ev ev = new Ev(time(m), khz, m.group(7), m.group(8), "screen");
                     // The same line in two log files (a log and its .old part overlap): once.
                     if (seen.put(line.replaceAll("\\s+", " "), ev) == null) out.add(ev);
                 }

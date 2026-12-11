@@ -19,14 +19,21 @@ public final class RtHold {
     /** A scrap ("Mos", under {@link #SCRAP_LEN} letters) only replaces a text after this long (one sat 90 s). */
     public static final long SCRAP_MS = 120_000;
     static final int SCRAP_LEN = 10;
+    /**
+     * A text still holding pieces of the one before in the same places (the stereo swaps the text
+     * 4 letters at a time: "Milwaukee's y Ea For The Holidays") waits this long; one sat 14 s.
+     */
+    public static final long MIXED_MS = 20_000;
 
     private static final class Pending {
-        String text = "";
+        String text = "", raw = "";
         long since;
     }
 
     private final Map<String, Pending> mPending = new HashMap<>();
     private String mShown = "";
+    /** The shown text as the stereo sent it (untrimmed: its 4-letter slots line up). */
+    private String mShownRaw = "";
 
     /** The text passed on last ("" before the first one on this station). */
     public synchronized String shown() { return mShown; }
@@ -34,6 +41,7 @@ public final class RtHold {
     public synchronized void reset() {
         mPending.clear();
         mShown = "";
+        mShownRaw = "";
     }
 
     /** A text from [source]; returns the text to pass on now, or null (keep what is shown). */
@@ -44,6 +52,7 @@ public final class RtHold {
         if (p == null) mPending.put(source, p = new Pending());
         if (!t.equals(p.text)) {
             p.text = t;
+            p.raw = raw;
             p.since = now;
         }
         return due(now);
@@ -61,12 +70,30 @@ public final class RtHold {
         for (Pending p : mPending.values()) {
             if (p.text.isEmpty() || p.text.equals(mShown)) continue;
             long wait = p.text.length() < SCRAP_LEN ? (mShown.isEmpty() ? HOLES_MS : SCRAP_MS)
+                    : mixed(p.raw, mShownRaw) ? MIXED_MS
                     : SongArt.incomplete(p.text) ? HOLES_MS : WHOLE_MS;
             if (now - p.since < wait) continue;
             if (best == null || p.since > best.since) best = p;
         }
         if (best == null) return null;
         mShown = best.text;
+        mShownRaw = best.raw;
         return mShown;
+    }
+
+    /**
+     * [text] still has pieces of [before] in the same 4-letter slots after the point where they first
+     * differ (a shared front, "B97.3 - ", is the station's own and does not count).
+     */
+    static boolean mixed(String text, String before) {
+        if (text == null || before == null || before.isEmpty() || text.equals(before)) return false;
+        int n = Math.min(text.length(), before.length());
+        int same = 0;
+        while (same < n && text.charAt(same) == before.charAt(same)) same++;
+        for (int i = (same / 4 + 1) * 4; i + 4 <= n; i += 4) {
+            String a = text.substring(i, i + 4);
+            if (a.equals(before.substring(i, i + 4)) && a.replace(" ", "").length() >= 3) return true;
+        }
+        return false;
     }
 }
