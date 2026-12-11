@@ -52,4 +52,18 @@ public final class OutsideTemp {
         SharedPreferences p = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
         return p.getString(KEY, null);
     }
+
+    /**
+     * Personal build: [text] as the screen shows it, with a plain degree sign and the unit ("41℉" ->
+     * "41°F", "-5 ℃" -> "-5°C", "41" -> "41°"): the screen's font has no ℉ or ℃. Null when
+     * there is no number.
+     */
+    public static String shown(String text) {
+        if (text == null) return null;
+        java.util.regex.Matcher m = java.util.regex.Pattern.compile("-?\\d+").matcher(text);
+        if (!m.find()) return null;
+        String unit = text.indexOf('\u2109') >= 0 || text.toUpperCase(java.util.Locale.US).contains("F") ? "F"
+                : text.indexOf('\u2103') >= 0 || text.toUpperCase(java.util.Locale.US).contains("C") ? "C" : "";
+        return m.group() + "\u00b0" + unit;
+    }
 }

@@ -168,7 +168,7 @@ public final class StereoPanel {
 
         TextView temp = mActivity.findViewById(R.id.tvV2Temp);
         if (temp != null) {
-            String t = OutsideTemp.last(mActivity);
+            String t = OutsideTemp.shown(OutsideTemp.last(mActivity));
             MainActivity.setVisibilityIfChanged(temp, t != null ? View.VISIBLE : View.GONE);
             if (t != null) MainActivity.setTextIfChanged(temp, t);
             if (temp.getCurrentTextColor() != color) temp.setTextColor(color);
