@@ -91,4 +91,36 @@ public class RtHoldTest {
         h.reset();
         assertEquals("", h.shown());
     }
+
+    @Test
+    public void filledInTextIsPassedOnSoon() {
+        // 102.9, 12-11 11:59: the whole text sat 13 s but its "HOG!" in the old text's place read as a mix.
+        RtHold h = new RtHold();
+        String gappy = "Still Of The Nig                        HOG!";
+        h.offer(CHIP, gappy, 0);
+        assertEquals(gappy.trim(), h.due(RtHold.HOLES_MS));
+        String whole = "Still Of The Night by WHITESNAKE on The HOG!";
+        assertNull(h.offer(CHIP, whole, 20_000));
+        assertNull(h.due(20_000 + RtHold.FILL_MS));
+        assertEquals(whole, h.due(20_000 + RtHold.WHOLE_MS));
+    }
+
+    @Test
+    public void finishedTextReplacedQuicklyIsStillPassedOn() {
+        // 102.9, 12-11 11:56: the whole text was replaced by an ad 1.6 s after it was finished.
+        RtHold h = new RtHold();
+        h.offer(CHIP, "Still Of The Night by WH", 0);
+        h.due(RtHold.WHOLE_MS);
+        long t = 20_000;
+        assertNull(h.offer(CHIP, "Still Of The Night by WHITESNAKE on The HOG!", t));
+        assertEquals("Still Of The Night by WHITESNAKE on The HOG!", h.offer(CHIP, "hat'", t + 1_600));
+    }
+
+    @Test
+    public void fillsKeepsEveryLetterInPlace() {
+        assertEquals(true, RtHold.fills("Still Of The Night by WHITESNAKE on The HOG!", "Still Of The Nig                        HOG!"));
+        assertEquals(true, RtHold.fills("Still Of The Night by WHITESNAKE", "Still Of The Night by WH"));
+        assertEquals(false, RtHold.fills("Milwaukee's y Ea For The Holidays", "Milwaukee's Home For The Holidays"));
+        assertEquals(false, RtHold.fills("ht by WHITESNAKE on The HOG!", "Still Of The Night by WHITESNAKE on The HOG!"));
+    }
 }

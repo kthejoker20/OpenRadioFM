@@ -76,6 +76,11 @@ public final class StereoPanel {
     public void start() {
         if (mRunning) return;
         mRunning = true;
+        // The song this screen found before it was left may be long over: start from the one CarLink
+        // shows (the service's) until this screen finds the current one itself.
+        mSong = null;
+        mHeld = null;
+        mCover = null;
         OutsideTemp.listen(mActivity);
         Forensics.load(mActivity);
         if (mActivity.mRepository != null) Forensics.init(mActivity, mActivity.mRepository.getPreferredLogoDir());

@@ -24,6 +24,12 @@ public final class RtHold {
      * 4 letters at a time: "Milwaukee's y Ea For The Holidays") waits this long; one sat 14 s.
      */
     public static final long MIXED_MS = 20_000;
+    /**
+     * A whole text that fills in the one shown (every letter of it kept in its place, the holes and
+     * the end filled) and held this long is passed on as soon as a different message replaces it: the
+     * stereo can move on 1.6 s after finishing one.
+     */
+    public static final long FILL_MS = 1_000;
 
     private static final class Pending {
         String text = "", raw = "";
@@ -50,12 +56,23 @@ public final class RtHold {
         if (t.isEmpty()) return null;
         Pending p = mPending.get(source);
         if (p == null) mPending.put(source, p = new Pending());
+        String passed = null;
         if (!t.equals(p.text)) {
+            // The text being replaced may have waited long enough already: pass it on first. A
+            // finished one (it filled in the text shown) replaced by a different message counts too.
+            passed = due(now - 1); // due before the new text came, not at the same moment
+            if (passed == null && now - p.since >= FILL_MS && !p.text.equals(mShown)
+                    && fills(p.raw, mShownRaw) && !SongArt.incomplete(p.text) && !fills(raw, p.raw)) {
+                mShown = p.text;
+                mShownRaw = p.raw;
+                passed = mShown;
+            }
             p.text = t;
             p.raw = raw;
             p.since = now;
         }
-        return due(now);
+        String now2 = due(now);
+        return now2 != null ? now2 : passed;
     }
 
     /** A text is waiting that may still be passed on. */
@@ -70,6 +87,7 @@ public final class RtHold {
         for (Pending p : mPending.values()) {
             if (p.text.isEmpty() || p.text.equals(mShown)) continue;
             long wait = p.text.length() < SCRAP_LEN ? (mShown.isEmpty() ? HOLES_MS : SCRAP_MS)
+                    : fills(p.raw, mShownRaw) ? (SongArt.incomplete(p.text) ? HOLES_MS : WHOLE_MS)
                     : mixed(p.raw, mShownRaw) ? MIXED_MS
                     : SongArt.incomplete(p.text) ? HOLES_MS : WHOLE_MS;
             if (now - p.since < wait) continue;
@@ -79,6 +97,21 @@ public final class RtHold {
         mShown = best.text;
         mShownRaw = best.raw;
         return mShown;
+    }
+
+    /**
+     * [text] keeps every letter of [before] in the same place and adds to it (fills its holes or its
+     * end): the same message, more of it.
+     */
+    static boolean fills(String text, String before) {
+        if (text == null || before == null || before.trim().isEmpty() || text.equals(before)) return false;
+        String b = before.replaceAll("\\s+$", "");
+        if (text.replace(" ", "").length() <= b.replace(" ", "").length()) return false;
+        for (int i = 0; i < b.length(); i++) {
+            char c = b.charAt(i);
+            if (c != ' ' && (i >= text.length() || text.charAt(i) != c)) return false;
+        }
+        return true;
     }
 
     /**
