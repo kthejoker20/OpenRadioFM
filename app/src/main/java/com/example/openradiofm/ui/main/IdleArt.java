@@ -1,0 +1,189 @@
+package com.example.openradiofm.ui.main;
+
+import android.graphics.drawable.Drawable;
+import android.os.Handler;
+import android.os.Looper;
+import android.view.MotionEvent;
+import android.view.View;
+import android.view.ViewGroup;
+import android.widget.FrameLayout;
+import android.widget.ImageView;
+
+import com.example.openradiofm.R;
+
+/**
+ * Personal build: after IDLE_MS without a touch, the screen shows only the background art (the song's
+ * cover, else the station's logo) over the screen's own background, with the song and artist; a touch brings everything back (the
+ * driver asked). That first touch only wakes the screen, so nothing under the finger is pressed.
+ * Not while a menu or the number pad is open (the screen has no focus then) or while a scan runs.
+ *
+ * The art is a copy on a layer above the screen, so the screen's own views and their fades are never
+ * touched; the copy follows the art (a new song's cover) while it is up.
+ */
+final class IdleArt {
+    static final long IDLE_MS = 10_000;
+    private static final long FADE_MS = 500, FOLLOW_MS = 1_000;
+
+    private final MainActivity mActivity;
+    private final Handler mHandler = new Handler(Looper.getMainLooper());
+    private FrameLayout mLayer;
+    private ImageView mArt;
+    private android.widget.TextView mSong, mArtist;
+    private Drawable mCopiedFrom;
+    private boolean mShown, mSwallowing, mRunning;
+
+    private final Runnable mIdle = this::idle;
+    private final Runnable mFollow = this::follow;
+
+    IdleArt(MainActivity activity) {
+        mActivity = activity;
+    }
+
+    void start() {
+        mRunning = true;
+        restartTimer();
+    }
+
+    void stop() {
+        mRunning = false;
+        mHandler.removeCallbacks(mIdle);
+        mHandler.removeCallbacks(mFollow);
+        if (mLayer != null) {
+            mLayer.animate().cancel();
+            mLayer.setAlpha(0f);
+            mLayer.setVisibility(View.GONE);
+        }
+        mShown = false;
+        mSwallowing = false;
+    }
+
+    /** From dispatchTouchEvent: true when the touch was used to wake the screen (not passed on). */
+    boolean onTouch(MotionEvent ev) {
+        int action = ev.getActionMasked();
+        if (mShown && action == MotionEvent.ACTION_DOWN) {
+            hide();
+            mSwallowing = true;
+        }
+        restartTimer();
+        if (mSwallowing) {
+            if (action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL) mSwallowing = false;
+            return true;
+        }
+        return false;
+    }
+
+    private void restartTimer() {
+        mHandler.removeCallbacks(mIdle);
+        if (mRunning) mHandler.postDelayed(mIdle, IDLE_MS);
+    }
+
+    private void idle() {
+        if (!mRunning || mShown) return;
+        if (mActivity.isFinishing() || mActivity.isDestroyed()) return;
+        // A menu, a dialog or the number pad is open, or a scan runs: look again later.
+        if (!mActivity.hasWindowFocus() || mActivity.isUiScanning()) {
+            restartTimer();
+            return;
+        }
+        if (!ensureLayer()) return;
+        copyArt();
+        mShown = true;
+        mLayer.animate().cancel();
+        mLayer.setVisibility(View.VISIBLE);
+        mLayer.animate().alpha(1f).setDuration(FADE_MS).start();
+        mHandler.postDelayed(mFollow, FOLLOW_MS);
+        Forensics.log("SCREEN", "idle " + IDLE_MS / 1000 + " s: only the background art shown");
+    }
+
+    private void hide() {
+        mShown = false;
+        mHandler.removeCallbacks(mFollow);
+        if (mLayer == null) return;
+        mLayer.animate().cancel();
+        mLayer.animate().alpha(0f).setDuration(FADE_MS / 2).withEndAction(() -> {
+            if (!mShown && mLayer != null) mLayer.setVisibility(View.GONE);
+        }).start();
+        Forensics.log("SCREEN", "touched: everything back");
+    }
+
+    /** While shown: the art follows the screen's (a new song's cover, the logo between songs). */
+    private void follow() {
+        if (!mShown) return;
+        copyArt();
+        mHandler.postDelayed(mFollow, FOLLOW_MS);
+    }
+
+    private boolean ensureLayer() {
+        if (mLayer != null) return true;
+        ViewGroup content = mActivity.findViewById(android.R.id.content);
+        if (content == null) return false;
+        mLayer = new FrameLayout(mActivity);
+        mLayer.setAlpha(0f);
+        mLayer.setVisibility(View.GONE);
+        mLayer.setClickable(true);
+        mArt = new ImageView(mActivity);
+        mLayer.addView(mArt, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        // The song and the artist, as the screen shows them, low in the middle.
+        android.widget.LinearLayout text = new android.widget.LinearLayout(mActivity);
+        text.setOrientation(android.widget.LinearLayout.VERTICAL);
+        text.setGravity(android.view.Gravity.CENTER_HORIZONTAL);
+        float dp = mActivity.getResources().getDisplayMetrics().density;
+        text.setPadding((int) (40 * dp), 0, (int) (40 * dp), (int) (36 * dp));
+        mSong = label(46, true);
+        mArtist = label(32, false);
+        text.addView(mSong);
+        text.addView(mArtist);
+        FrameLayout.LayoutParams tlp = new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        tlp.gravity = android.view.Gravity.BOTTOM;
+        mLayer.addView(text, tlp);
+        content.addView(mLayer, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        mLayer.setElevation(1000f);
+        return true;
+    }
+
+    private android.widget.TextView label(int sp, boolean bold) {
+        android.widget.TextView t = new android.widget.TextView(mActivity);
+        t.setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, sp);
+        t.setTextColor(0xFFFFFFFF);
+        t.setShadowLayer(10f, 0f, 2f, 0xE6000000); // readable over any cover
+        t.setGravity(android.view.Gravity.CENTER);
+        t.setMaxLines(2);
+        t.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        if (bold) t.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
+        return t;
+    }
+
+    /** The song and artist the screen shows now (none between songs). */
+    private void copyText() {
+        android.widget.TextView artist = mActivity.findViewById(R.id.tvPanelName);
+        android.widget.TextView song = mActivity.findViewById(R.id.tvPanelFreq);
+        String a = artist != null && artist.getVisibility() == View.VISIBLE ? String.valueOf(artist.getText()) : "";
+        String t = song != null && song.getVisibility() == View.VISIBLE ? String.valueOf(song.getText()) : "";
+        MainActivity.setTextIfChanged(mSong, t);
+        MainActivity.setVisibilityIfChanged(mSong, t.isEmpty() ? View.GONE : View.VISIBLE);
+        MainActivity.setTextIfChanged(mArtist, a);
+        MainActivity.setVisibilityIfChanged(mArtist, a.isEmpty() ? View.GONE : View.VISIBLE);
+    }
+
+    /** The screen's background and its art, as they are drawn now (same fit, same dimming). */
+    private void copyArt() {
+        copyText();
+        View root = mActivity.findViewById(R.id.rootLayout);
+        ImageView bg = mActivity.findViewById(R.id.ivDynamicBackground);
+        if (root != null) {
+            Drawable d = root.getBackground();
+            Drawable copy = d != null && d.getConstantState() != null ? d.getConstantState().newDrawable() : null;
+            if (mLayer.getBackground() == null || copy != null) mLayer.setBackground(copy != null ? copy : new android.graphics.drawable.ColorDrawable(0xFF000000));
+        }
+        Drawable art = bg != null && bg.getVisibility() == View.VISIBLE ? bg.getDrawable() : null;
+        if (art == mCopiedFrom && mArt.getAlpha() == (bg != null ? bg.getAlpha() : 0f)) return;
+        mCopiedFrom = art;
+        Drawable copy = art != null && art.getConstantState() != null ? art.getConstantState().newDrawable() : art;
+        mArt.setImageDrawable(copy);
+        if (bg != null) {
+            mArt.setScaleType(bg.getScaleType());
+            mArt.setAlpha(bg.getAlpha());
+            mArt.setColorFilter(bg.getColorFilter());
+        }
+    }
+}

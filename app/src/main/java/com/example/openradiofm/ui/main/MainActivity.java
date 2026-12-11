@@ -317,6 +317,8 @@ public class MainActivity extends AppCompatActivity implements RadioUiHost {
     // V24.5: K706 Engineering & Hardware Automation
     K706EngineeringDialog mEngineeringDialog = null;
     int mLastFreq = -1;
+    /** Personal build: after 10 s without a touch, only the background art (IdleArt). */
+    private final IdleArt mIdleArt = new IdleArt(this);
     /** Guardas de arranque (bootstrap MCU) y sintonía explícita; ver {@link StartupFreqPersistGuards}. */
     final StartupFreqPersistGuards mStartupFqGuards = new StartupFreqPersistGuards();
     int mLastBand = BAND_FM1;
@@ -1135,6 +1137,25 @@ public class MainActivity extends AppCompatActivity implements RadioUiHost {
 
             mCurrentBand = mEngine.getCurrentBand();
 
+            // Personal build: MT8163 reports a frequency only when it changes, so a screen reopened while the
+            // radio kept playing showed the last saved one (720 kHz from an AM scan over FM 102.9). Take the
+            // stereo's own frequency when the screen opens.
+            if (mEngine instanceof com.example.openradiofm.data.source.MT8163Engine) {
+                final RadioEngine eng = mEngine;
+                mMainHandler.postDelayed(() -> {
+                    try {
+                        if (isFinishing() || isDestroyed() || mEngine != eng) return;
+                        int now = eng.getCurrentFreq();
+                        if (now > 0 && now != mLastFreq) {
+                            Forensics.log("APP", "screen showed " + mLastFreq + " kHz, the stereo is on " + now + " kHz: taking the stereo's");
+                            mCurrentBand = eng.getCurrentBand();
+                            handleFrequencyChange(now);
+                        }
+                    } catch (Exception ignored) {
+                    }
+                }, 600);
+            }
+
             // V20.0: Encapsular l├│gica de post-inicializaci├│n para permitir retardo t├íctico
             final Runnable postInitAction = () -> {
                 // V18.6.3: Sintonizar a la ├║ltima frecuencia guardada (pref_last_freq).
@@ -1726,6 +1747,7 @@ public class MainActivity extends AppCompatActivity implements RadioUiHost {
         super.onResume();
         if (mLifecycleCoordinator != null) mLifecycleCoordinator.onResume();
         if (mStereoPanel == null) mStereoPanel = new StereoPanel(this);
+        mIdleArt.start();
         mStereoPanel.start();
         // K706 Root Edition: al volver al frente, empujar estado al widget OEM para que se “despierte”.
         pushOemWidgetStateOnAppOpenIfPossible();
@@ -1733,6 +1755,7 @@ public class MainActivity extends AppCompatActivity implements RadioUiHost {
 
     @Override
     protected void onPause() {
+        mIdleArt.stop();
         if (mStereoPanel != null) mStereoPanel.stop();
         if (mLifecycleCoordinator != null) mLifecycleCoordinator.onPause();
         super.onPause();
@@ -3150,6 +3173,8 @@ public class MainActivity extends AppCompatActivity implements RadioUiHost {
 
     @Override
     public boolean dispatchTouchEvent(android.view.MotionEvent ev) {
+        // Personal build: the first touch after the screen went to just the art only wakes it.
+        if (mIdleArt != null && mIdleArt.onTouch(ev)) return true;
         if (isV3LayoutActive() && mPrefs.getBoolean("pref_auto_hide_controls", false)) {
             if (ev.getAction() == android.view.MotionEvent.ACTION_DOWN) {
                 showBottomControls();

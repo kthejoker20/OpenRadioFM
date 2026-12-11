@@ -395,6 +395,32 @@ public final class SongArt {
      * To Be"), so that song's cover would otherwise never be found.
      */
     static String wholeMatch(String t, String artist, String title) {
+        String how = wholeMatchExact(t, artist, title);
+        if (how != null) return how;
+        // The search bills the band, the station only the singer ("Stevie Ray Vaughan & Double Trouble",
+        // "Tom Petty and the Heartbreakers"), and titles carry version tags ("(1985 Version)", "- Remastered").
+        String lead = leadArtist(artist), plain = plainTitle(title);
+        if (lead.equals(artist) && plain.equals(title)) return null;
+        return wholeMatchExact(t, lead, plain);
+    }
+
+    /** The first name of a joint billing: the part before "&", "and", "with", "feat." (else the whole). */
+    static String leadArtist(String artist) {
+        if (artist == null) return "";
+        String[] cut = artist.split("(?i)\\s+(?:&|and|with|feat\\.?|featuring|ft\\.?|x)\\s+", 2);
+        String lead = cut[0].trim();
+        return lead.replaceAll("[^A-Za-z0-9]", "").length() >= 4 ? lead : artist;
+    }
+
+    /** The title without a version tag: "(1985 Version)", "[Live]", "- Remastered 2011". */
+    static String plainTitle(String title) {
+        if (title == null) return "";
+        String t = title.replaceAll("(?i)\\s*[(\\[][^)\\]]*(version|live|remaster|mix|edit|mono|stereo|demo|acoustic)[^)\\]]*[)\\]]", "")
+                .replaceAll("(?i)\\s+-\\s+[^-]*(version|live|remaster|mix|edit|mono|stereo|demo|acoustic).*$", "").trim();
+        return t.isEmpty() ? title : t;
+    }
+
+    private static String wholeMatchExact(String t, String artist, String title) {
         String text = norm(t), a = norm(artist), ti = norm(title);
         if (text.isEmpty() || a.isEmpty() || ti.isEmpty()) return null;
         int letters = text.replace(" ", "").length();
@@ -426,6 +452,10 @@ public final class SongArt {
         // Only the artist matched anything: their photo, with the text as sent.
         for (int i = 0; i < 2; i++) {
             String artist = parts[i], title = parts[1 - i];
+            // A part starting in lower case is the cut-off end of a word ("ls" of "Holidays" in a text mixed
+            // from two lines): never an artist, or "Ls" got a photo and "Natidayg Cole" showed as a song; nor a
+            // title ("Whitesnake / ht").
+            if (!startsLikeName(artist) || !startsLikeName(title)) continue;
             JSONArray a = getJson("https://api.deezer.com/search/artist?limit=3&q=" + enc(artist)).optJSONArray("data");
             if (a == null) continue;
             for (int j = 0; j < a.length(); j++) {
@@ -443,6 +473,12 @@ public final class SongArt {
         return null;
     }
 
+    /** Starts with a capital letter or a digit, as names do ("U2", "deadmau5" excepted: rare on these stations). */
+    static boolean startsLikeName(String part) {
+        String p = part == null ? "" : part.trim();
+        return !p.isEmpty() && !Character.isLowerCase(p.charAt(0));
+    }
+
     private static Song pick(JSONArray data, String[] parts) {
         if (data == null) return null;
         for (int i = 0; i < data.length(); i++) {
@@ -451,7 +487,7 @@ public final class SongArt {
             String artist = t.optJSONObject("artist") != null ? t.optJSONObject("artist").optString("name") : "";
             String title = t.optString("title_short", t.optString("title"));
             for (int a = 0; a < 2; a++) {
-                if (same(artist, parts[a]) && same(title, parts[1 - a])) {
+                if (same(artist, parts[a]) && (same(title, parts[1 - a]) || same(plainTitle(title), parts[1 - a]))) {
                     JSONObject album = t.optJSONObject("album");
                     String cover = album != null ? album.optString("cover_big", null) : null;
                     Song s = new Song(artist, title, cover);

@@ -196,11 +196,14 @@ public class RadioMediaService extends MediaBrowserServiceCompat {
     /** Personal build: when this frequency's station name or text last arrived (elapsedRealtime). */
     private volatile long mNpRdsAt = 0L;
 
-    /** Personal build: the station on now has sent RDS (a name or text) in the last 20 s; the screen's RDS light. */
-
+    /**
+     * Personal build: the station on now has sent RDS (a name or text) since it was tuned; the screen's RDS
+     * light. Not "in the last 20 s": the stereo only reports text when it changes, so a station keeping the
+     * same text for a whole song looked like it had lost RDS and the light flickered. Cleared on a new station.
+     */
     public static boolean rdsLive() {
         RadioMediaService s = sInstance;
-        return s != null && s.mNpRdsAt > 0 && android.os.SystemClock.elapsedRealtime() - s.mNpRdsAt < RDS_FRESH_MS;
+        return s != null && s.mNpRdsAt > 0;
     }
     /**
      * Personal build: which text names the song and when it is ready, by the same rules as the radio
