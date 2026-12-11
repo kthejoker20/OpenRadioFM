@@ -40,6 +40,9 @@ public class EngineCallbackCoordinator implements RadioEngineCallback, RDSManage
 
     @Override
     public void onBandChanged(int band) {
+        if (mHost.getScanManager() != null) {
+            try { mHost.getScanManager().onBandChanged(band); } catch (Exception ignored) {}
+        }
         if (mHost.getRadioSessionController() != null) {
             mHost.getRadioSessionController().onBandChanged(band);
         }

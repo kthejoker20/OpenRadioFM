@@ -511,6 +511,9 @@ public class MainActivity extends AppCompatActivity implements RadioUiHost {
 
     // M├®todos delegados al PresetManager para compatibilidad con c├│digo existente
     public void gotoFreq(int freq) {
+        // Personal build: tuning by hand (a preset, the dial) stops an auto scan; the scan's own last tune
+        // comes after it has finished.
+        if (mScanManager != null) mScanManager.stopByUser("tuned to " + freq);
         if (mEngine != null) {
             boolean isQs6 = false;
             try {
@@ -1790,6 +1793,7 @@ public class MainActivity extends AppCompatActivity implements RadioUiHost {
     @Override
     protected void onStop() {
         super.onStop();
+        if (mScanManager != null) mScanManager.stopByUser("left the radio screen");
         if (mLifecycleCoordinator != null) mLifecycleCoordinator.onStop();
     }
 
@@ -1952,6 +1956,7 @@ public class MainActivity extends AppCompatActivity implements RadioUiHost {
     }
 
     public void seekUp() {
+        if (mScanManager != null) mScanManager.stopByUser("seekUp");
         if (mEngine != null) {
             runOnUiThread(this::clearStationLogoUi);
             try { com.example.openradiofm.utils.RadioActivityFileLogger.logBasic(this, "UI", "seekUp()"); } catch (Exception ignored) {}
@@ -1961,6 +1966,7 @@ public class MainActivity extends AppCompatActivity implements RadioUiHost {
     }
 
     public void seekDown() {
+        if (mScanManager != null) mScanManager.stopByUser("seekDown");
         if (mEngine != null) {
             runOnUiThread(this::clearStationLogoUi);
             try { com.example.openradiofm.utils.RadioActivityFileLogger.logBasic(this, "UI", "seekDown()"); } catch (Exception ignored) {}
@@ -2558,6 +2564,7 @@ public class MainActivity extends AppCompatActivity implements RadioUiHost {
 
     // V4: Frequency Step Helpers (Manual Tuning)
     public void stepFreqUp() {
+        if (mScanManager != null) mScanManager.stopByUser("stepFreqUp");
         if (mEngine != null) {
             runOnUiThread(this::clearStationLogoUi);
             mEngine.stepUp();
@@ -2566,6 +2573,7 @@ public class MainActivity extends AppCompatActivity implements RadioUiHost {
     }
 
     public void stepFreqDown() {
+        if (mScanManager != null) mScanManager.stopByUser("stepFreqDown");
         if (mEngine != null) {
             runOnUiThread(this::clearStationLogoUi);
             mEngine.stepDown();
@@ -2709,12 +2717,14 @@ public class MainActivity extends AppCompatActivity implements RadioUiHost {
     }
 
     public void onSeekUpEvent() {
+        if (mScanManager != null) mScanManager.stopByUser("onSeekUpEvent");
         Log.d(TAG, "onSeekUpEvent call");
         if (mEngine != null)
             mEngine.seekUp();
     }
 
     public void onSeekDownEvent() {
+        if (mScanManager != null) mScanManager.stopByUser("onSeekDownEvent");
         Log.d(TAG, "onSeekDownEvent call");
         if (mEngine != null)
             mEngine.seekDown();

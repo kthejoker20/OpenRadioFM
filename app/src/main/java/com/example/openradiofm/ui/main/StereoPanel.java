@@ -266,7 +266,7 @@ public final class StereoPanel {
                     mSong = song;
                     // Personal build: a song only this screen found goes into Recently played too.
                     if (song != null) {
-                        String f = String.format(java.util.Locale.US, "%.1f", forFreq / 1000.0);
+                        String f = forFreq < 2000 ? forFreq + " kHz" : String.format(java.util.Locale.US, "%.1f", forFreq / 1000.0);
                         String name = OnlineLogos.stationName(mActivity, forFreq, null);
                         SongHistory.add(mActivity, song.artist, song.title, name.isEmpty() ? f : f + " " + name, song.artUrl);
                     }
@@ -311,7 +311,7 @@ public final class StereoPanel {
                     : !shaped ? "blank: not song-shaped [" + text + "]"
                     : "unmatched text as sent";
         }
-        Forensics.logChange("show", "SHOW", String.format(java.util.Locale.US, "%.1f", freq / 1000.0)
+        Forensics.logChange("show", "SHOW", (freq < 2000 ? freq + " kHz" : String.format(java.util.Locale.US, "%.1f", freq / 1000.0))
                 + "  [" + artist + (title.isEmpty() ? "" : " / " + title) + "]  <- " + why
                 + "  | RT now [" + rtNow + "]" + (rt != null && rt.getVisibility() != View.VISIBLE ? " (hidden: ad-like)" : ""));
         if (tvArtist != null) {

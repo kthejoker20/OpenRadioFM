@@ -152,10 +152,11 @@ public class ScanManager {
             }
             try {
                 int cur = mActivity.mEngine.getCurrentFreq();
-                if (isFmBandUi() && cur >= FM_BAND_END_KHZ) {
+                if ((isFmBandUi() && cur >= FM_BAND_END_KHZ) || (isAmBandUi() && cur >= AM_BAND_END_KHZ)) {
                     finishSlowAutoScanInternal(null);
                     return;
                 }
+                applyScanButtonVisual(true, null); // the skin can repaint the button
                 boolean stuckSame =
                         cur > 0
                                 && cur == mLastSlowSeekTickFreq
@@ -294,34 +295,50 @@ public class ScanManager {
             try { com.example.openradiofm.utils.RadioActivityFileLogger.logBasic(mActivity, "SCAN", "toggleAutoScan START request"); } catch (Exception ignored) {}
             showAutoScanOverwriteConfirm(btn);
         } else {
-            if (mSlowSeekAutoScan) {
-                mMainHandler.removeCallbacks(mSlowSeekRunnable);
-                mMainHandler.removeCallbacks(mClearScanSuppressRunnable);
-                mSlowSeekAutoScan = false;
-                applyQs6AutoScanOemPath(false);
-                mAutoOverwritePresets = false;
-                mIsScanning = false;
-                // User stop: keep the stations already saved, clear the old ones after them (only if any
-                // were saved), then a new session id so saves still in their hold window are dropped.
-                clearLeftoverPresets(mTotalAutoScanPresetsSaved);
-                mAutoScanSessionId++;
-                mPendingAutoSaves = 0;
-                mSuppressOemScanTrueUntilFalse = false;
-                applyScanButtonVisual(false, btn);
-                mActivity.showToast(mActivity.getString(R.string.toast_autoscan_stopped));
-                try { com.example.openradiofm.utils.RadioActivityFileLogger.logBasic(mActivity, "SCAN", "toggleAutoScan STOP (slow)"); } catch (Exception ignored) {}
-            } else {
-                mActivity.mEngine.stopScan();
-                mIsScanning = false;
-                mAutoScanSessionId++;
-                mPendingAutoSaves = 0;
-                mSuppressOemScanTrueUntilFalse = false;
-                mMainHandler.removeCallbacks(mClearScanSuppressRunnable);
-                applyScanButtonVisual(false, btn);
-                mActivity.showToast(mActivity.getString(R.string.toast_autoscan_stopped));
-                try { com.example.openradiofm.utils.RadioActivityFileLogger.logBasic(mActivity, "SCAN", "toggleAutoScan STOP"); } catch (Exception ignored) {}
-            }
+            stopByUser("scan button");
         }
+    }
+
+    /**
+     * Personal build: the driver stopped the auto scan (the scan button again, another band, a preset,
+     * tuning or seeking, leaving the screen). Nothing when no scan runs.
+     */
+    public void stopByUser(String why) {
+        if (!mIsScanning) return;
+        ImageButton btn = mActivity.findViewById(R.id.btnAutoScan);
+        Forensics.log("SCAN", "auto scan stopped (" + why + ")");
+        if (mSlowSeekAutoScan) {
+            mMainHandler.removeCallbacks(mSlowSeekRunnable);
+            mMainHandler.removeCallbacks(mClearScanSuppressRunnable);
+            mSlowSeekAutoScan = false;
+            applyQs6AutoScanOemPath(false);
+            mAutoOverwritePresets = false;
+            mIsScanning = false;
+            // User stop: keep the stations already saved, clear the old ones after them (only if any
+            // were saved), then a new session id so saves still in their hold window are dropped.
+            clearLeftoverPresets(mTotalAutoScanPresetsSaved);
+            mAutoScanSessionId++;
+            mPendingAutoSaves = 0;
+            mSuppressOemScanTrueUntilFalse = false;
+            applyScanButtonVisual(false, btn);
+            mActivity.showToast(mActivity.getString(R.string.toast_autoscan_stopped));
+            try { com.example.openradiofm.utils.RadioActivityFileLogger.logBasic(mActivity, "SCAN", "toggleAutoScan STOP (slow)"); } catch (Exception ignored) {}
+        } else {
+            try { mActivity.mEngine.stopScan(); } catch (Exception ignored) {}
+            mIsScanning = false;
+            mAutoScanSessionId++;
+            mPendingAutoSaves = 0;
+            mSuppressOemScanTrueUntilFalse = false;
+            mMainHandler.removeCallbacks(mClearScanSuppressRunnable);
+            applyScanButtonVisual(false, btn);
+            mActivity.showToast(mActivity.getString(R.string.toast_autoscan_stopped));
+            try { com.example.openradiofm.utils.RadioActivityFileLogger.logBasic(mActivity, "SCAN", "toggleAutoScan STOP"); } catch (Exception ignored) {}
+        }
+    }
+
+    /** Personal build: another band while the auto scan runs is the driver taking over. */
+    public void onBandChanged(int band) {
+        if (mIsScanning && mSlowSeekAutoScan && mAutoScanBand >= 0 && band != mAutoScanBand) stopByUser("band changed");
     }
 
     private void showAutoScanOverwriteConfirm(ImageButton btn) {
@@ -400,11 +417,15 @@ public class ScanManager {
             try { com.example.openradiofm.utils.RadioActivityFileLogger.logBasic(mActivity, "SCAN", "startAutoScanOverwrite slowSeek=true band=" + mActivity.mCurrentBand); } catch (Exception ignored) {}
 
             final boolean fmUi = isFmBandUi();
+            Forensics.log("SCAN", "auto scan started on band " + mAutoScanBand + " (" + (fmUi ? "FM" : "AM") + ")");
             if (fmUi) {
                 try {
                     mActivity.mEngine.tune(FM_BAND_START_KHZ);
                 } catch (Exception ignored) {
                 }
+            } else if (isAmBandUi()) {
+                // Personal build: AM from the bottom of the band too, so the whole band is covered once.
+                try { mActivity.mEngine.tune(AM_BAND_START_KHZ); } catch (Exception ignored) {}
             }
 
             // Primera captura: en FM tras sintonizar 87,5 MHz; fallback si el motor aún no informa freq.
@@ -418,6 +439,8 @@ public class ScanManager {
                         onScanFrequencyChanged(f);
                     } else if (fmUi) {
                         onScanFrequencyChanged(FM_BAND_START_KHZ);
+                    } else if (isAmBandUi()) {
+                        onScanFrequencyChanged(AM_BAND_START_KHZ);
                     }
                 } catch (Exception ignored) {}
             }, 800);
@@ -464,6 +487,7 @@ public class ScanManager {
         // Slots below mNextAutoPresetSlot are saved or about to be (hold window); clear the rest.
         clearLeftoverPresets(mNextAutoPresetSlot);
         mActivity.showToast(mActivity.getString(R.string.toast_autoscan_finished, saved));
+        Forensics.log("SCAN", "auto scan finished: " + saved + " stations saved");
         try { com.example.openradiofm.utils.RadioActivityFileLogger.logBasic(mActivity, "SCAN", "finishSlowAutoScan saved=" + saved); } catch (Exception ignored) {}
         tuneToFirstAvailablePresetAfterAutoscan();
     }
@@ -478,7 +502,7 @@ public class ScanManager {
      */
     private void tuneToFirstAvailablePresetAfterAutoscan() {
         if (mActivity == null) return;
-        if (!isFmBandUi()) return;
+        if (!isFmBandUi() && !isAmBandUi()) return;
         final int band = mActivity.mCurrentBand;
         mMainHandler.postDelayed(() -> {
             if (mActivity == null || mActivity.isFinishing() || mActivity.isDestroyed()) return;
@@ -556,6 +580,15 @@ public class ScanManager {
             }
         }
 
+        if (mSlowSeekAutoScan && isAmBandUi()) {
+            // Personal build: the AM seek runs past 1710 back to 530 and on forever; that is the end.
+            if (freqKhz >= AM_BAND_END_KHZ || (prevScanFreq > 0 && freqKhz < prevScanFreq - 300)) {
+                finishSlowAutoScanInternal(null);
+                return;
+            }
+        }
+        if (mSlowSeekAutoScan) applyScanButtonVisual(true, null); // the skin can repaint the button
+
         if (mLastScanFreq != freqKhz) {
             mLastScanFreqSetAtMs = android.os.SystemClock.elapsedRealtime();
             if (isSpdAutoScanSession()) {
@@ -620,7 +653,7 @@ public class ScanManager {
         // 1) Si ya está en lista, actualizar nombre.
         for (int i = 0; i < mCapturedList.size(); i++) {
             StationAdapter.ScannedStation s = mCapturedList.get(i);
-            if (Math.abs(s.frequency - freqKhz) < TOLERANCE_KHZ) {
+            if (Math.abs(s.frequency - freqKhz) < tol(freqKhz)) {
                 if (s.name == null || s.name.equals(rdsSearchingLabel()) || s.name.equals(rdsWaitingLabel())) {
                     s.name = name;
                     if (mStationAdapter != null) mStationAdapter.notifyItemChanged(i);
@@ -784,12 +817,28 @@ public class ScanManager {
 
     private int normalizeKey(int freqKhz) {
         // Agrupar por tolerancia para evitar duplicados cercanos durante seek/scan.
-        return (freqKhz / TOLERANCE_KHZ) * TOLERANCE_KHZ;
+        return (freqKhz / tol(freqKhz)) * tol(freqKhz);
+    }
+
+    /** Personal build: AM stations are 10 kHz apart, so 50 kHz would merge five of them into one. */
+    private static int tol(int freqKhz) {
+        return freqKhz < 2000 ? 5 : TOLERANCE_KHZ;
+    }
+
+    /** Personal build: AM on screen (AM1 and up). */
+    private boolean isAmBandUi() {
+        return mActivity != null && mActivity.mCurrentBand >= 3;
+    }
+
+    private static final int AM_BAND_START_KHZ = 530, AM_BAND_END_KHZ = 1710;
+
+    private static String freqText(int khz) {
+        return khz < 2000 ? khz + " kHz" : String.format(java.util.Locale.US, "%.1f", khz / 1000.0);
     }
 
     private boolean isAlreadyAccepted(int freqKhz) {
         for (StationAdapter.ScannedStation s : mCapturedList) {
-            if (Math.abs(s.frequency - freqKhz) < TOLERANCE_KHZ) return true;
+            if (Math.abs(s.frequency - freqKhz) < tol(freqKhz)) return true;
         }
         return false;
     }
@@ -820,6 +869,19 @@ public class ScanManager {
             // En SPD en modo overwrite, RSSI solo puede aceptar demasiadas falsas: pedir identidad RDS/TP.
             if (p.freqKhz == mLastScanFreq && isValidSpdAutoScanStation(p)) {
                 acceptStation(p.freqKhz, rdsWaitingLabel());
+                p.accepted = true;
+            } else {
+                mPendingByKey.remove(normalizeKey(p.freqKhz));
+            }
+            return;
+        }
+
+        if (isAmBandUi() && mSlowSeekAutoScan) {
+            // Personal build: AM has no RDS and this stereo reports no real signal level: a station is
+            // where the seek stopped and stayed (the sweep passes the others in a fraction of a second).
+            // 530 is where the scan tuned to start, not where a seek stopped.
+            if (p.freqKhz == mLastScanFreq && p.freqKhz != AM_BAND_START_KHZ) {
+                acceptStation(p.freqKhz, freqText(p.freqKhz));
                 p.accepted = true;
             } else {
                 mPendingByKey.remove(normalizeKey(p.freqKhz));
@@ -891,6 +953,7 @@ public class ScanManager {
 
     private void acceptStation(int freqKhz, String name) {
         if (mCapturedList.size() >= MAX_RESULTS) return;
+        Forensics.log("SCAN", "station found: " + freqText(freqKhz) + " (" + name + ")");
         StationAdapter.ScannedStation st = new StationAdapter.ScannedStation(freqKhz);
         if (name != null && !name.trim().isEmpty()) st.name = name;
         mCapturedList.add(st);
