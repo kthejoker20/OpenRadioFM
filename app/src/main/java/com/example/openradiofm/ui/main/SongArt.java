@@ -199,11 +199,14 @@ public final class SongArt {
         return parts;
     }
 
-    /** Could be "Artist Title" with nothing between: a few words, no web address, question or phone number. */
+    /**
+     * Could be "Artist Title" with nothing between: a few words, no web address, question or phone number
+     * ("?" only at the end, as in a title: "Are You Gonna Go My Way?").
+     */
     static boolean couldBeSong(String t) {
         if (t.length() < 5 || t.length() > 70) return false;
         String l = t.toLowerCase(Locale.ROOT);
-        if (l.contains("http") || l.contains("www") || l.matches(".*\\.(com|net|org|fm)\\b.*") || t.contains("?")) return false;
+        if (l.contains("http") || l.contains("www") || l.matches(".*\\.(com|net|org|fm)\\b.*") || t.matches(".*\\?.*\\S.*")) return false;
         if (t.replaceAll("[^0-9]", "").length() >= 4) return false;
         int words = t.split(" ").length;
         return words >= 2 && words <= 10;

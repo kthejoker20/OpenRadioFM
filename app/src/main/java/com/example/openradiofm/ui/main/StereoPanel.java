@@ -149,7 +149,7 @@ public final class StereoPanel {
         if (!am && mActivity.mRepository != null) {
             TextView ps = mActivity.findViewById(R.id.tvRdsName);
             OnlineLogos.maybeFetch(mActivity, mActivity.mRepository.getPreferredLogoDir(), freq, stationLogo != null,
-                    ps != null ? ps.getText().toString() : null, mSongText, khz -> {
+                    ps != null ? ps.getText().toString() : null, mPicker.songText(), khz -> {
                         StationPack.invalidate();
                         if (mActivity.mPresetManager != null) mActivity.mPresetManager.refreshButtons(mActivity.mCurrentBand);
                         if (mRunning) refresh();
@@ -200,9 +200,9 @@ public final class StereoPanel {
     }
 
     private int mSongFreq;
-    /** The text the box shows (looked up once it was complete), and the song it named, if any. */
-    private String mSongText = "";
+    /** The song the picker's text named, if any. */
     private SongArt.Song mSong;
+    private int mSkipLogged;
     /** The cover on the background, kept through ads; and when its song was last seen. */
     private String mCover;
     private long mCoverAt;
@@ -234,7 +234,6 @@ public final class StereoPanel {
         long now = android.os.SystemClock.elapsedRealtime();
         if (freq != mSongFreq) {
             mSongFreq = freq;
-            mSongText = "";
             mSong = null;
             mHeld = null;
             mCover = null;
@@ -248,13 +247,17 @@ public final class StereoPanel {
             MainActivity.setVisibilityIfChanged(rt, ad ? View.INVISIBLE : View.VISIBLE);
         }
         String settled = mPicker.tick(psNow, rtNow, names, now);
+        if (settled == null && mPicker.readyCount() != mSkipLogged && !mPicker.skipped().isEmpty()) {
+            mSkipLogged = mPicker.readyCount();
+            Forensics.log("SONG", "not looked up (" + mPicker.skipped() + "): " + mPicker.songText());
+            mSong = mSong != null && mPicker.skipped().startsWith("part of") ? mSong : null;
+        }
         if (settled != null) {
             String candidate = settled;
-            mSongText = candidate;
             mSong = null;
             final int forFreq = freq;
             SongArt.lookup(candidate, names, (forText, song) -> {
-                if (forFreq == mSongFreq && forText.equals(mSongText)) {
+                if (forFreq == mSongFreq && forText.equals(mPicker.songText())) {
                     mSong = song;
                     // Personal build: a song only this screen found goes into Recently played too.
                     if (song != null) {
@@ -266,7 +269,7 @@ public final class StereoPanel {
                 }
             });
         }
-        String text = mSongText;
+        String text = mPicker.songText();
 
         // The song: this screen's lookup, else the service's (the one CarLink shows; whichever is first),
         // else the last one for HOLD_MS while the station shows something else mid-song.
@@ -338,7 +341,7 @@ public final class StereoPanel {
                 ? "service" : mSong != null ? "screen lookup" : cover != null ? "kept (no song text now)" : "none";
         if (cover == null ? mLoggedCover != null : !cover.equals(mLoggedCover)) {
             mLoggedCover = cover;
-            Forensics.log("SCREEN", "cover chosen -> " + cover + " (from " + from + ", " + freq + " kHz, text: " + mSongText + ")");
+            Forensics.log("SCREEN", "cover chosen -> " + cover + " (from " + from + ", " + freq + " kHz, text: " + mPicker.songText() + ")");
         }
         if (now - mStateLoggedAt > 30_000 && mActivity.mLogoManager != null) {
             mStateLoggedAt = now;

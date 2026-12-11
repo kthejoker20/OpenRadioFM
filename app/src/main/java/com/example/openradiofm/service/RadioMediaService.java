@@ -161,8 +161,6 @@ public class RadioMediaService extends MediaBrowserServiceCompat {
     public static volatile String sNowPlayingArtist, sNowPlayingSong;
     /** Personal build: a song stays this long through other text mid-song (an ad), then clears. */
     private static final long SONG_HOLD_MS = 30_000L;
-    /** Personal build: a text the stereo never finishes filling in is looked up with its holes closed after this. */
-    private static final long RT_GAP_MS = 6_000L;
     private final Runnable mNpClearSong = () -> {
         mNpArtist = null; mNpSong = null; mNpCoverUrl = null;
         emitNowPlaying();
@@ -194,10 +192,25 @@ public class RadioMediaService extends MediaBrowserServiceCompat {
     private volatile Boolean mNpStereo = null;
     /** Personal build: when this frequency's station name or text last arrived (elapsedRealtime). */
     private volatile long mNpRdsAt = 0L;
-    /** Personal build: the radio text waiting to settle before its song is looked up. */
-    private String mNpSettlingRt = null;
-    /** The stereo sends radio text a few letters at a time: look a text up once it has not changed for this long. */
-    private static final long RT_SETTLE_MS = 3_000L;
+    /**
+     * Personal build: which text names the song and when it is ready, by the same rules as the radio
+     * screen (SongTextPicker), checked every PICK_TICK_MS while the service runs.
+     */
+    private final com.example.openradiofm.ui.main.SongTextPicker mNpPicker = new com.example.openradiofm.ui.main.SongTextPicker();
+    private static final long PICK_TICK_MS = 500L;
+    private String mNpNames = "", mNpNamesHeard = null;
+    private int mNpNamesFreq, mNpSkipSeen;
+    private final Runnable mNpPickTick = new Runnable() {
+        @Override
+        public void run() {
+            try {
+                pickSong();
+            } catch (Exception e) {
+                Log.w(TAG, "pickSong() failed", e);
+            }
+            mMainHandler.postDelayed(this, PICK_TICK_MS);
+        }
+    };
     private static final long RDS_FRESH_MS = 20_000L;
 
     // Preferencias y datos para nombres/presets (sin depender del repositorio/UI)
@@ -370,6 +383,7 @@ public class RadioMediaService extends MediaBrowserServiceCompat {
         sInstance = this; // personal build: CarLink's "status" request reaches a running service only
         super.onCreate();
         com.example.openradiofm.ui.main.Forensics.load(this); // personal build: the debug log switch (power button)
+        mMainHandler.postDelayed(mNpPickTick, PICK_TICK_MS); // personal build: the song picker (same rules as the screen)
         com.example.openradiofm.ui.main.OutsideTemp.listen(this); // keep catching it while the radio plays in the background
         mNotificationManager = (NotificationManager) getSystemService(NOTIFICATION_SERVICE);
         createNotificationChannel();
@@ -1694,55 +1708,45 @@ public class RadioMediaService extends MediaBrowserServiceCompat {
         return Math.max(0, Math.min(5, (rssi * 5) / 60));
     }
 
-    /**
-     * Look up the song for the current radio text (same path the UI uses) and re-broadcast when it
-     * resolves. Clears the song when the text is not a song, so the panel falls back to the station.
-     */
-    private void maybeLookupSong(String rt, String station) {
-        // Personal build: only the song part counts ("BIG FM - Open Arms - Journey", front changing).
-        final String raw = rt == null ? "" : rt.trim();
-        final String text = com.example.openradiofm.ui.main.SongArt.incomplete(raw) ? raw : com.example.openradiofm.ui.main.SongArt.songCore(raw);
-        if (text.equals(mNpLookedUpRt) || com.example.openradiofm.ui.main.SongArt.closeGaps(text).equals(mNpLookedUpRt)) return; // already resolving / resolved this text
-        if (text.equals(mNpSettlingRt)) return;  // already waiting for it to settle
-        // The stereo sends the text a few letters at a time, mixing the old song with the new: look it up
-        // only once it has stayed the same for RT_SETTLE_MS (the song shown meanwhile stays up).
-        mNpSettlingRt = text;
-        mMainHandler.postDelayed(() -> {
-            if (!text.equals(mNpSettlingRt)) return;
-            mNpSettlingRt = null;
-            String nowRt = mNpRt == null ? "" : mNpRt.trim();
-            if (!text.equals(com.example.openradiofm.ui.main.SongArt.incomplete(nowRt) ? nowRt : com.example.openradiofm.ui.main.SongArt.songCore(nowRt))) return;
-            lookupSettledSong(text, station);
-        }, RT_SETTLE_MS);
+    /** Personal build: one tick of the song picker; a text ready to look up is looked up. */
+    private void pickSong() {
+        int f = mNpFreqKhz;
+        if (f <= 0) return;
+        mNpPicker.station(f);
+        String heard = (mNpStation == null ? "" : mNpStation) + " " + (mNpPs == null ? "" : mNpPs);
+        if (f != mNpNamesFreq || !heard.equals(mNpNamesHeard)) {
+            // Every name the station goes by, so its own tags ("on The HOG!", "95.7 BIG FM -") come off the text.
+            mNpNamesFreq = f;
+            mNpNamesHeard = heard;
+            mNpNames = com.example.openradiofm.ui.main.OnlineLogos.allNames(this, f, heard);
+        }
+        String names = mNpNames + " " + mNpPicker.scrollNames();
+        String text = mNpPicker.tick(mNpPs, mNpRt, names, android.os.SystemClock.elapsedRealtime());
+        if (text != null) {
+            lookupSong(text, names);
+        } else if (mNpPicker.readyCount() != mNpSkipSeen) {
+            mNpSkipSeen = mNpPicker.readyCount();
+            String why = mNpPicker.skipped();
+            if (!why.isEmpty() && !why.startsWith("part of")) {
+                // Not a song (the station's slogan): the song stays a while, then goes.
+                com.example.openradiofm.ui.main.Forensics.log("SERVICE", "not looked up (" + why + "): " + mNpPicker.songText());
+                mNpLookedUpRt = null;
+                mNpRtHidden = false;
+                clearSongLater();
+                emitNowPlaying();
+            }
+        }
     }
 
-    private void lookupSettledSong(String text, String station) {
+    private void lookupSong(final String text, final String names) {
+        mNpSkipSeen = mNpPicker.readyCount();
         mNpRtHidden = false;
-        if (text.isEmpty() || com.example.openradiofm.ui.main.SongArt.incomplete(text)) {
-            // Personal build: the song stays a while (ads mid-song); a text with holes that never fill in
-            // is looked up with them closed once it has stayed the same for RT_GAP_MS.
-            clearSongLater();
-            mNpLookedUpRt = null;
-            emitNowPlaying();
-            if (!text.isEmpty()) {
-                mMainHandler.postDelayed(() -> {
-                    String usable = com.example.openradiofm.ui.main.SongArt.closeGaps(text);
-                    if (text.equals(mNpRt == null ? "" : mNpRt.trim()) && mNpLookedUpRt == null && !usable.isEmpty()) {
-                        lookupSettledSong(usable, station);
-                    }
-                }, RT_GAP_MS);
-            }
-            return;
-        }
         mNpLookedUpRt = text;
-        // Every name the station goes by, so its own tags ("on The HOG!", "95.7 BIG FM -") come off the text.
-        final String names = com.example.openradiofm.ui.main.OnlineLogos.allNames(this, mNpFreqKhz,
-                (station == null ? "" : station) + " " + (mNpPs == null ? "" : mNpPs));
         try {
             com.example.openradiofm.ui.main.SongArt.lookup(text, names,
                     (radioText, song) -> {
-                        // Ignore a stale result if the radio text has moved on.
-                        if (radioText == null || !radioText.equals(com.example.openradiofm.ui.main.SongArt.settled(mNpRt))) {
+                        // Ignore a stale result if the station has moved on to another text.
+                        if (radioText == null || !radioText.equals(mNpPicker.songText())) {
                             if (song != null) com.example.openradiofm.ui.main.SongArt.note("SONG result came after the text moved on: "
                                     + song.artist + " / " + song.title);
                             return;
@@ -1750,9 +1754,9 @@ public class RadioMediaService extends MediaBrowserServiceCompat {
                         if (song == null && com.example.openradiofm.ui.main.SongArt.failedRecently(radioText, names)) {
                             // No data for a moment: try this song again while it is still on, instead of never.
                             mMainHandler.postDelayed(() -> {
-                                if (text.equals(mNpLookedUpRt) && text.equals(com.example.openradiofm.ui.main.SongArt.settled(mNpRt))) {
+                                if (text.equals(mNpLookedUpRt) && text.equals(mNpPicker.songText())) {
                                     com.example.openradiofm.ui.main.SongArt.note("SONG retrying after a failed lookup: " + text);
-                                    lookupSettledSong(text, station);
+                                    lookupSong(text, names);
                                 }
                             }, com.example.openradiofm.ui.main.SongArt.retryMillis() + 500);
                         }
@@ -1778,7 +1782,7 @@ public class RadioMediaService extends MediaBrowserServiceCompat {
                         emitNowPlaying();
                     });
         } catch (Exception e) {
-            Log.w(TAG, "maybeLookupSong() failed", e);
+            Log.w(TAG, "lookupSong() failed", e);
         }
     }
 
@@ -1914,7 +1918,6 @@ public class RadioMediaService extends MediaBrowserServiceCompat {
                 if (!newRt.equals(mNpRt)) mNpRtHidden = com.example.openradiofm.ui.main.SongArt.adLike(newRt);
                 mNpRt = newRt;
                 updateNowPlayingLogo(logoFile);
-                maybeLookupSong(mNpRt, mNpStation);
                 emitNowPlaying();
             } catch (Exception ignored) {}
         } catch (Exception e) {
@@ -3200,6 +3203,7 @@ public class RadioMediaService extends MediaBrowserServiceCompat {
     @Override
     public void onDestroy() {
         if (sInstance == this) sInstance = null;
+        mMainHandler.removeCallbacks(mNpPickTick);
         unregisterK706UtilEventKeyBridgeIfNeeded();
         unregisterQs6NwdKeyBridgeIfNeeded();
         abandonK706OemSteeringAudioFocus();

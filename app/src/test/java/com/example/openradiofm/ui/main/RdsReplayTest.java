@@ -59,7 +59,7 @@ public class RdsReplayTest {
 
     /** Per station: what happened in one replay. */
     private static final class Tally {
-        int lookups, songs, whole, ads, notSong, textChanges, blanked;
+        int lookups, songs, whole, ads, notSong, skipped, textChanges, blanked;
         final List<String> lines = new ArrayList<>();
     }
 
@@ -73,27 +73,29 @@ public class RdsReplayTest {
 
         StringBuilder r = new StringBuilder();
         r.append("RDS replay: ").append(events.size()).append(" logged lines\n\n");
-        r.append(String.format(Locale.US, "%-6s %8s %6s %6s %5s %8s %13s %9s%n",
-                "freq", "lookups", "songs", "whole", "ads", "notsong", "text changes", "blanked"));
+        r.append(String.format(Locale.US, "%-6s %8s %6s %6s %5s %8s %8s %13s %9s%n",
+                "freq", "lookups", "songs", "whole", "ads", "notsong", "skipped", "text changes", "blanked"));
         Tally all = new Tally();
         for (Map.Entry<String, Tally> e : held.entrySet()) {
             Tally t = e.getValue();
             Tally w = raw.get(e.getKey());
-            r.append(String.format(Locale.US, "%-6s %8d %6d %6d %5d %8d %6d (%4d) %4d (%3d)%n", e.getKey(),
-                    t.lookups, t.songs, t.whole, t.ads, t.notSong, t.textChanges, w.textChanges, t.blanked, w.blanked));
+            r.append(String.format(Locale.US, "%-6s %8d %6d %6d %5d %8d %8d %6d (%4d) %4d (%3d)%n", e.getKey(),
+                    t.lookups, t.songs, t.whole, t.ads, t.notSong, t.skipped, t.textChanges, w.textChanges, t.blanked, w.blanked));
             all.lookups += t.lookups;
             all.songs += t.songs;
             all.whole += t.whole;
             all.ads += t.ads;
             all.notSong += t.notSong;
+            all.skipped += t.skipped;
             all.textChanges += t.textChanges;
             all.blanked += t.blanked;
         }
-        r.append(String.format(Locale.US, "%-6s %8d %6d %6d %5d %8d %6d        %4d%n", "all",
-                all.lookups, all.songs, all.whole, all.ads, all.notSong, all.textChanges, all.blanked));
+        r.append(String.format(Locale.US, "%-6s %8d %6d %6d %5d %8d %8d %6d        %4d%n", "all",
+                all.lookups, all.songs, all.whole, all.ads, all.notSong, all.skipped, all.textChanges, all.blanked));
         r.append("(in brackets: the same lines without the radio text held steady)\n");
         r.append("songs = read as two parts; whole = searched as one line; text changes = times the screen's\n");
-        r.append("radio text changed; blanked = times it went blank on the same station\n");
+        r.append("radio text changed; skipped = settled texts not looked up (part of one already looked up, or a\n");
+        r.append("station slogan); blanked = times it went blank on the same station\n");
 
         for (Map.Entry<String, Tally> e : held.entrySet()) {
             r.append("\n== ").append(e.getKey()).append(" ==\n");
@@ -117,6 +119,7 @@ public class RdsReplayTest {
 
     private static Map<String, Tally> replay(List<Ev> events, boolean hold) {
         Map<String, Tally> byFreq = new TreeMap<>();
+        SongTextPicker.forgetLearned();
         RtHold rtHold = new RtHold();
         SongTextPicker picker = new SongTextPicker();
         int freq = 0;
@@ -155,7 +158,12 @@ public class RdsReplayTest {
                     shownRt = show(tally, shownRt, rtHold.shown(), t);
                 }
                 String names = ps + " " + picker.scrollNames();
+                int before = picker.readyCount();
                 String text = picker.tick(ps, shownRt, names, t);
+                if (text == null && picker.readyCount() != before) {
+                    tally.skipped++;
+                    tally.lines.add(clock(t) + "  (not looked up: " + picker.skipped() + ")  " + picker.songText());
+                }
                 if (text != null) {
                     String kind = SongArt.kind(text, names);
                     tally.lookups++;
