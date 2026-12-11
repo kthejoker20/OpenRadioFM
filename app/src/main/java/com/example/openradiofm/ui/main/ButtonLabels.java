@@ -19,10 +19,10 @@ final class ButtonLabels {
     private ButtonLabels() {}
 
     private static final int[] IDS = {
-            R.id.btnSeekDown, R.id.btnFavPrev, R.id.btnFavNext, R.id.btnSeekUp, R.id.btnBand,
+            R.id.btnSeekDown, R.id.btnSeekUp, R.id.btnBand,
             R.id.btnExtra1, R.id.btnExtra2, R.id.btnMute, R.id.btnGps, R.id.btnSettings, R.id.btnPowerOff};
     private static final String[] TEXTS = {
-            "TUNE −", "PREV PRESET", "NEXT PRESET", "TUNE +", null,
+            "TUNE −", "TUNE +", null,
             "OPTIONS", "BACKUP", "MUTE", "MAPS", "EQ", "DEBUG LOG"};
 
     /** Adds the labels once, then keeps their colour [color] and the band button's text current. */
@@ -40,6 +40,8 @@ final class ButtonLabels {
         if (scan != null && scan.getCurrentTextColor() != color) scan.setTextColor(color);
         TextView loc = a.findViewById(R.id.tvLocDxLabel);
         if (loc != null && loc.getCurrentTextColor() != color) loc.setTextColor(color);
+        View dial = a.findViewById(R.id.tuneDial);
+        if (dial instanceof TuneDial) ((TuneDial) dial).setColor(color);
         View line = a.findViewById(R.id.dividerScanLocDx);
         if (line != null) line.setBackgroundColor(color);
     }

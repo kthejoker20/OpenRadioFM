@@ -228,7 +228,7 @@ public class ThemeManager {
                 R.id.btnBand, R.id.btnAutoScan, R.id.boxAutoScan,
                 R.id.boxLogo, R.id.containerBand, R.id.containerRds, R.id.bottomControls,
                 R.id.btnLocDx, R.id.btnRecent, R.id.btnMute, R.id.btnSettings, R.id.btnGps,
-                R.id.btnExtra1, R.id.btnExtra2, R.id.btnPowerOff
+                R.id.btnExtra1, R.id.btnExtra2, R.id.btnPowerOff, R.id.tuneDial
         };
 
         if (isLayoutV3 && !isSimpleLayout) {
