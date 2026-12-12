@@ -462,6 +462,35 @@
                 android:max="10" />
         </LinearLayout>
 
+        <!-- Song from the internet when the station names none over the air (personal build) -->
+        <LinearLayout
+            android:id="@+id/rowOnlineSong"
+            style="@style/SettingsRowStyle">
+            <LinearLayout
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:orientation="vertical">
+                <TextView
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:text="Get the song online when the station sends none"
+                    android:textColor="@color/white"
+                    android:textSize="16sp" />
+                <TextView
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="2dp"
+                    android:text="When the radio names no song after a few seconds (or only pieces of one), ask the internet which song is on. No audio is streamed (very little data). A song from the radio always replaces it."
+                    android:textColor="#888888"
+                    android:textSize="11sp" />
+            </LinearLayout>
+            <androidx.appcompat.widget.SwitchCompat
+                android:id="@+id/swOnlineSong"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content" />
+        </LinearLayout>
+
         <!-- Radio avanzado -->
         <TextView
             style="@style/DialogSubheaderText"

@@ -596,6 +596,14 @@ public class DialogManager {
         }
 
         // Idle-art: on/off switch + a 10..300 s slider (steps of 10). Off = screen never hides.
+        // Personal build: the song from the internet when the station names none over the air.
+        androidx.appcompat.widget.SwitchCompat swOnlineSong = dialog.findViewById(R.id.swOnlineSong);
+        if (swOnlineSong != null) {
+            swOnlineSong.setChecked(mActivity.mPrefs.getBoolean(OnlineNowPlaying.PREF_ENABLED, true));
+            swOnlineSong.setOnCheckedChangeListener((bv, checked) ->
+                    mActivity.mPrefs.edit().putBoolean(OnlineNowPlaying.PREF_ENABLED, checked).apply());
+        }
+
         androidx.appcompat.widget.SwitchCompat swIdleArt = dialog.findViewById(R.id.swIdleArt);
         SeekBar seekIdleArt = dialog.findViewById(R.id.seekIdleArt);
         TextView tvSummaryIdleArt = dialog.findViewById(R.id.tvSummaryIdleArt);

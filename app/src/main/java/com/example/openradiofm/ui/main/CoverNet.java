@@ -64,6 +64,12 @@ public final class CoverNet {
      */
     static Response open(String url, String userAgent, int connectMs, int readMs, boolean followRedirects)
             throws IOException {
+        return open(url, userAgent, connectMs, readMs, followRedirects, null, null);
+    }
+
+    /** As above, with one extra request header (e.g. "Icy-MetaData: 1"). */
+    static Response open(String url, String userAgent, int connectMs, int readMs, boolean followRedirects,
+                         String headerName, String headerValue) throws IOException {
         OkHttpClient c = CLIENT;
         if (connectMs > 0 || readMs > 0 || !followRedirects) {
             OkHttpClient.Builder b = CLIENT.newBuilder();
@@ -74,6 +80,7 @@ public final class CoverNet {
         }
         Request.Builder rb = new Request.Builder().url(url);
         if (userAgent != null) rb.header("User-Agent", userAgent);
+        if (headerName != null && headerValue != null) rb.header(headerName, headerValue);
         return c.newCall(rb.build()).execute();
     }
 

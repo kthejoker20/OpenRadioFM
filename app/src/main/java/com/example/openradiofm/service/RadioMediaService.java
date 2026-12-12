@@ -188,6 +188,136 @@ public class RadioMediaService extends MediaBrowserServiceCompat {
             return;
         }
         mNpArtist = null; mNpSong = null; mNpCoverUrl = null;
+        mNpOnline = false;
+        emitNowPlaying();
+    }
+
+    // ----------------------------------------------------------------- the song from the internet
+
+    /** The song showing now came from the internet (OnlineNowPlaying), not from the station's text. */
+    private volatile boolean mNpOnline = false;
+    /**
+     * No song from the radio for this long (and the switch on): the internet is asked. Long enough
+     * for a station that does name its songs to do so first after a tune (10-15 s).
+     */
+    private static final long ONLINE_SONG_WAIT_MS = 15_000L;
+    /** The radio sends text but no song comes of it (pieces, a weak signal): asked sooner. */
+    private static final long ONLINE_PATCHY_WAIT_MS = 10_000L;
+    private int mOnlineFreq;
+    /** Since when this station has had no song from the radio itself. */
+    private long mOnlineQuietSince;
+    private long mOnlineNextAt;
+    private boolean mOnlineBusy;
+
+    private boolean onlineSongAllowed(int f) {
+        return mPresetPrefs != null
+                && mPresetPrefs.getBoolean(com.example.openradiofm.ui.main.OnlineNowPlaying.PREF_ENABLED, true)
+                && mIsPlaying && !mUserPaused
+                && f >= 30000; // FM only
+    }
+
+    /**
+     * One tick: a station that has named no song over the air for a short while gets its song from
+     * the internet (no audio is played); sooner when the radio does send text that makes no song
+     * (pieces of one on a weak signal). An online song that fits those pieces is the one on air now.
+     * A song from the radio itself always wins: it replaces an online one at once (lookupSong), and
+     * while it shows nothing is asked.
+     */
+    private void maybeOnlineSong(final int f) {
+        long now = android.os.SystemClock.elapsedRealtime();
+        boolean radioSong = mNpArtist != null && !mNpOnline;
+        if (f != mOnlineFreq) {
+            mOnlineFreq = f;
+            mOnlineQuietSince = now;
+            mOnlineNextAt = 0;
+        }
+        if (radioSong) {
+            mOnlineQuietSince = now;
+            return;
+        }
+        if (!onlineSongAllowed(f)) {
+            if (mNpOnline) clearOnlineSong("switched off, paused or not FM");
+            return;
+        }
+        String chipNow = com.example.openradiofm.data.source.MT8163Engine.sChipRt;
+        boolean someText = (mNpRt != null && !mNpRt.trim().isEmpty()) || (chipNow != null && !chipNow.trim().isEmpty());
+        long wait = someText ? ONLINE_PATCHY_WAIT_MS : ONLINE_SONG_WAIT_MS;
+        if (mOnlineBusy || now < mOnlineNextAt || now - mOnlineQuietSince < wait) return;
+        mOnlineBusy = true;
+        com.example.openradiofm.ui.main.OnlineNowPlaying.fetch(this, f, mNpPs, (khz, answer) -> {
+            mOnlineBusy = false;
+            if (sInstance != RadioMediaService.this) return;
+            if (khz != mNpFreqKhz) { // tuned away meanwhile: the new station asks for itself
+                mOnlineNextAt = 0;
+                return;
+            }
+            mOnlineNextAt = android.os.SystemClock.elapsedRealtime() + answer.nextMs;
+            if (mNpArtist != null && !mNpOnline) return; // the radio named a song meanwhile: it wins
+            if (!onlineSongAllowed(khz)) return;
+            com.example.openradiofm.ui.main.OnlineNowPlaying.Track t = answer.track;
+            if (t == null) {
+                if (mNpOnline) clearOnlineSong("nothing online now");
+                return;
+            }
+            if (mNpOnline && t.same(mNpArtist, mNpSong)) return; // still the same song
+            // The pieces the radio has sent agree with it: this is the song on air now.
+            String chip = com.example.openradiofm.data.source.MT8163Engine.sChipRt;
+            boolean confirmed = com.example.openradiofm.ui.main.SongArt.fits(t.artist, t.title, chip)
+                    || com.example.openradiofm.ui.main.SongArt.fits(t.artist, t.title, mNpRt);
+            // A stream's title has no times and runs behind the air: the song the radio just dropped
+            // is not brought back from it (unless the radio's text names it again).
+            if (!confirmed && t.endsAtMs <= 0 && !mNpOnline && khz == mNpLastFreq
+                    && t.same(mNpLastArtist, mNpLastSong)) return;
+            showOnlineSong(khz, t, confirmed);
+        });
+    }
+
+    private void showOnlineSong(final int khz, final com.example.openradiofm.ui.main.OnlineNowPlaying.Track t,
+                                boolean confirmedByRadioText) {
+        mMainHandler.removeCallbacks(mNpClearSong);
+        mMainHandler.removeCallbacks(mOnlineSongEnded);
+        mNpArtist = t.artist;
+        mNpSong = t.title;
+        mNpCoverUrl = null;
+        mNpOnline = true;
+        // Between songs the station's logo shows: the song goes when the source says it ends.
+        long nowMs = System.currentTimeMillis();
+        if (com.example.openradiofm.ui.main.OnlineNowPlaying.timed(t, nowMs)) {
+            mMainHandler.postDelayed(mOnlineSongEnded, Math.max(1_000L,
+                    t.endsAtMs - nowMs + com.example.openradiofm.ui.main.OnlineNowPlaying.END_MARGIN_MS + 1_000L));
+        }
+        com.example.openradiofm.ui.main.Forensics.log("SERVICE", "song from the internet (" + t.source
+                + (confirmedByRadioText ? ", fits the radio's text" : "") + "): "
+                + t.artist + " / " + t.title + " (" + khz + " kHz)");
+        emitNowPlaying();
+        // The cover the usual way (same covers as songs from the radio); the source's own picture if none.
+        try {
+            com.example.openradiofm.ui.main.SongArt.lookup(t.artist + " - " + t.title, mNpNames, (text, song) -> {
+                if (!mNpOnline || khz != mNpFreqKhz || !t.same(mNpArtist, mNpSong)) return; // moved on
+                String cover = song != null && song.artUrl != null ? song.artUrl : t.artUrl;
+                mNpCoverUrl = cover;
+                String freq = formatFrequency(khz);
+                String name = mNpStation == null ? "" : mNpStation.trim();
+                String where = name.isEmpty() || name.replaceAll("[^0-9]", "").equals(freq.replaceAll("[^0-9]", ""))
+                        ? freq : freq + " " + name;
+                com.example.openradiofm.ui.main.SongHistory.add(RadioMediaService.this, t.artist, t.title, where, cover);
+                emitNowPlaying();
+            });
+        } catch (Exception e) {
+            Log.w(TAG, "online song cover lookup failed", e);
+        }
+    }
+
+    /** The online song's stated end has passed: back to the station (its logo) until the next song. */
+    private final Runnable mOnlineSongEnded = () -> {
+        if (mNpOnline) clearOnlineSong("the song ended");
+    };
+
+    private void clearOnlineSong(String why) {
+        mMainHandler.removeCallbacks(mOnlineSongEnded);
+        com.example.openradiofm.ui.main.Forensics.log("SERVICE", "song from the internet cleared (" + why + ")");
+        mNpArtist = null; mNpSong = null; mNpCoverUrl = null;
+        mNpOnline = false;
         emitNowPlaying();
     }
     /** Personal build: the last song found on this station (kept after it clears), and the station. */
@@ -200,6 +330,7 @@ public class RadioMediaService extends MediaBrowserServiceCompat {
     private void clearSongLater() {
         mMainHandler.removeCallbacks(mNpClearSong);
         if (mNpArtist == null && mNpSong == null && mNpCoverUrl == null) return;
+        if (mNpOnline) return; // a song from the internet comes and goes with its own polls
         mMainHandler.postDelayed(mNpClearSong, SONG_HOLD_MS);
     }
     private volatile int mNpSignalBars = 0;
@@ -1717,6 +1848,7 @@ public class RadioMediaService extends MediaBrowserServiceCompat {
             i.putExtra("rt", mNpRt == null || mNpRtHidden ? "" : mNpRt);
             i.putExtra("artist", mNpArtist == null ? "" : mNpArtist);
             i.putExtra("song", mNpSong == null ? "" : mNpSong);
+            i.putExtra("song_source", mNpOnline ? "online" : "radio");
             i.putExtra("cover", mNpCoverUrl == null ? "" : mNpCoverUrl);
             String before = sNowPlaying.cover.isEmpty() ? null : sNowPlaying.cover;
             sNowPlaying = new NowPlayingSnapshot(mNpFreqKhz, mNpArtist, mNpSong, mNpCoverUrl);
@@ -1923,6 +2055,7 @@ public class RadioMediaService extends MediaBrowserServiceCompat {
             mNpArtist = mNpLastArtist;
             mNpSong = mNpLastSong;
             mNpCoverUrl = mNpLastCover;
+            mNpOnline = false;
             mNpRtHidden = false;
             clearSongLater();
             emitNowPlaying();
@@ -1936,6 +2069,7 @@ public class RadioMediaService extends MediaBrowserServiceCompat {
         } else {
             mNpEarlySeen = chip;
         }
+        maybeOnlineSong(f);
         String text = mNpPicker.tick(mNpPs, mNpRt, names, android.os.SystemClock.elapsedRealtime());
         if (text != null) {
             lookupSong(text, names);
@@ -1991,6 +2125,9 @@ public class RadioMediaService extends MediaBrowserServiceCompat {
                                     || com.example.openradiofm.ui.main.SongArt.songShaped(radioText, names);
                         } else {
                             mMainHandler.removeCallbacks(mNpClearSong);
+                            if (mNpOnline) com.example.openradiofm.ui.main.Forensics.log("SERVICE",
+                                    "the radio named a song: it replaces the one from the internet");
+                            mNpOnline = false; // the song from the radio itself always wins
                             mNpArtist = song.artist;
                             mNpSong = song.title;
                             mNpCoverUrl = song.artUrl;
@@ -2143,6 +2280,7 @@ public class RadioMediaService extends MediaBrowserServiceCompat {
                     // Another station: the last one's song goes at once (no hold).
                     mMainHandler.removeCallbacks(mNpClearSong);
                     mNpArtist = null; mNpSong = null; mNpCoverUrl = null;
+                    mNpOnline = false;
                 }
                 mNpFreqKhz = newFreq;
                 com.example.openradiofm.ui.main.OnlineLogos.noteHeard(this, mNpFreqKhz,
