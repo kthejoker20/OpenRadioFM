@@ -81,6 +81,9 @@ public final class StereoPanel {
         mSong = null;
         mHeld = null;
         mCover = null;
+        // The text it had settled on goes too: it showed "Y Y Z by RUSH" (4 minutes over) as plain text,
+        // and once an ad that had ended, while the station was naming the song.
+        mPicker.forget();
         OutsideTemp.listen(mActivity);
         Forensics.load(mActivity);
         if (mActivity.mRepository != null) Forensics.init(mActivity, mActivity.mRepository.getPreferredLogoDir());
@@ -298,7 +301,9 @@ public final class StereoPanel {
             // The service holds its own song; holding it here too would double the wait.
             mHeld = shown;
             mHeldAt = mSong != null ? now : 0;
-        } else if (mHeld != null && now - mHeldAt < HOLD_MS) {
+        } else if (mHeld != null && (now - mHeldAt < HOLD_MS
+                || SongArt.fits(mHeld.artist, mHeld.title, com.example.openradiofm.data.source.MT8163Engine.sChipRt))) {
+            // Past the hold too while the station's text (however patchy) still names it.
             shown = mHeld;
         } else {
             mHeld = null;
@@ -308,7 +313,8 @@ public final class StereoPanel {
             artist = shown.artist;
             title = shown.title;
             why = mSong != null ? "screen lookup" : serviceHere ? "service lookup"
-                    : "held " + (now - mHeldAt) / 1000 + " s of " + HOLD_MS / 1000;
+                    : now - mHeldAt < HOLD_MS ? "held " + (now - mHeldAt) / 1000 + " s of " + HOLD_MS / 1000
+                    : "held: the station names it still";
         } else {
             // No song matched: a song-shaped line is shown as sent; ads, show promos and slogans are not
             // (the driver asked).

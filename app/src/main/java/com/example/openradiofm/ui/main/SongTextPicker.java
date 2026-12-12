@@ -6,8 +6,11 @@ package com.example.openradiofm.ui.main;
  * so the replay test runs the very same rules over every logged line ({@code RdsReplayTest}).
  */
 public final class SongTextPicker {
-    /** How long a text must stay the same before it is looked up. */
-    static final long STABLE_MS = 3_000;
+    /**
+     * How long a text must stay the same before it is looked up. Short: the radio text has already
+     * stayed put 3 s before the stereo code passes it on (RtHold); waiting 3 s more here doubled it.
+     */
+    static final long STABLE_MS = 1_000;
     /** The same for a text still growing (102.9 adds a piece every 4-5 s): wait out the next piece. */
     static final long GROWING_MS = 6_000;
     /** A text whose front is cut mid-word waits this long for the rest. */
@@ -22,7 +25,7 @@ public final class SongTextPicker {
     static final long SLOGAN_SPREAD_MS = 20 * 60_000L;
     static final long SLOGAN_WINDOW_MS = 3 * 60 * 60_000L;
     /** A text with holes the stereo never fills in is looked up with them closed after this long. */
-    static final long GAP_MS = 6_000;
+    static final long GAP_MS = 3_000;
 
     private int mFreq;
     private String mSongText = "";
@@ -69,6 +72,14 @@ public final class SongTextPicker {
 
     /** The station's own names seen in its PS (pieces it shows again and again). */
     public String scrollNames() { return mScroll.names(); }
+
+    /**
+     * Forget the text picked so far, as if the station were new (the screen reopened: what it settled on
+     * before it was left may be long over, an ad or the song before last).
+     */
+    public void forget() {
+        mFreq = Integer.MIN_VALUE;
+    }
 
     /** A new station: everything about the last one goes. Returns true when [freq] is new. */
     public boolean station(int freq) {
@@ -209,6 +220,7 @@ public final class SongTextPicker {
 
     /** With no song matched: the text shown as sent (a song-shaped line that is not an ad), or "". */
     static String unmatchedShown(String text, String names) {
-        return SongArt.songShaped(text, names) && !SongArt.adLike(text) ? text : "";
+        // A patchy one (searched before a whole copy came) is not shown with its holes.
+        return SongArt.songShaped(text, names) && !SongArt.adLike(text) && !SongArt.incomplete(text) ? text : "";
     }
 }

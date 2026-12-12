@@ -488,6 +488,7 @@ public class MT8163Engine implements RadioEngine {
         mHiddenPlayer = new HiddenRadioPlayer(new HiddenRadioPlayer.Listener() {
             @Override
             public void onRdsText(String text) {
+                sChipRt = text == null || mIsOnlineStreamingActive ? "" : text; // personal build: as the chip has it now, holes and all
                 com.example.openradiofm.ui.main.Forensics.logChange("in-rt-hidden", "RDS-IN", "RT from radio chip [" + text + "]" + (mIsOnlineStreamingActive ? " (dropped: streaming)" : ""));
                 // Personal build: while the internet stream plays, the song comes from the stream (it runs
                 // 30-60 s behind FM); FM's radio text would show the next song early and flip back.
@@ -739,7 +740,14 @@ public class MT8163Engine implements RadioEngine {
         if (mCallback != null && !mIsOnlineStreamingActive) mCallback.onRdsText(text);
     }
 
+    /**
+     * Personal build: the radio text exactly as the chip has it this moment (holes, wipes and all), for
+     * telling that the station names a song already found ({@code SongArt.fits}). "" on a new station.
+     */
+    public static volatile String sChipRt = "";
+
     private void resetRdsUI() {
+        sChipRt = "";
         mRtHold.reset();
         com.example.openradiofm.ui.main.Forensics.log("RDS-IN", "station text cleared (tune/reset)");
         if (mCallback != null) {

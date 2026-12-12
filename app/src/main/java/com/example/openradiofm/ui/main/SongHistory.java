@@ -53,7 +53,15 @@ public final class SongHistory {
         // The small cover is fetched now, while the song plays, so the list shows it at once when opened.
         if (!fresh.coverUrl.isEmpty()) {
             try {
-                com.bumptech.glide.Glide.with(context.getApplicationContext()).downloadOnly().load(thumb(fresh.coverUrl)).submit();
+                // After the big cover has had its turn on the phone's connection (they shared it).
+                final android.content.Context app = context.getApplicationContext();
+                final String small = thumb(fresh.coverUrl);
+                new android.os.Handler(android.os.Looper.getMainLooper()).postDelayed(() -> {
+                    try {
+                        com.bumptech.glide.Glide.with(app).downloadOnly().load(small).submit();
+                    } catch (Exception ignored) {
+                    }
+                }, 10_000);
             } catch (Exception ignored) {
             }
         }

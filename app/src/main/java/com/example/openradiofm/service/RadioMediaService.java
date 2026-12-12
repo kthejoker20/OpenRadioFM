@@ -164,10 +164,26 @@ public class RadioMediaService extends MediaBrowserServiceCompat {
     public static volatile String sNowPlayingArtist, sNowPlayingSong;
     /** Personal build: a song stays this long through other text mid-song (an ad), then clears. */
     private static final long SONG_HOLD_MS = 30_000L;
-    private final Runnable mNpClearSong = () -> {
+    private final Runnable mNpClearSong = this::npClearSong;
+    private void npClearSong() {
+        // Personal build: the station's text names the song still (it came back after an ad a moment
+        // before the hold ran out): kept, looked at again in 5 s.
+        String chip = com.example.openradiofm.data.source.MT8163Engine.sChipRt;
+        if (mNpArtist != null && mNpSong != null
+                && com.example.openradiofm.ui.main.SongArt.fits(mNpArtist, mNpSong, chip)) {
+            com.example.openradiofm.ui.main.Forensics.logChange("svc-keep", "SERVICE", "song kept past "
+                    + SONG_HOLD_MS / 1000 + " s: the station names it again [" + chip.trim() + "]");
+            mMainHandler.postDelayed(mNpClearSong, 5_000);
+            return;
+        }
         mNpArtist = null; mNpSong = null; mNpCoverUrl = null;
         emitNowPlaying();
-    };
+    }
+    /** Personal build: the last song found on this station (kept after it clears), and the station. */
+    private String mNpLastArtist, mNpLastSong, mNpLastCover;
+    private int mNpLastFreq;
+    /** Personal build: the chip's text on the last tick, and the last one searched early. */
+    private String mNpEarlySeen = "", mNpEarlyDone = "";
 
     /** Personal build: the song goes after SONG_HOLD_MS unless another is found first. */
     private void clearSongLater() {
@@ -396,6 +412,7 @@ public class RadioMediaService extends MediaBrowserServiceCompat {
         sInstance = this; // personal build: CarLink's "status" request reaches a running service only
         super.onCreate();
         com.example.openradiofm.ui.main.Forensics.load(this); // personal build: the debug log switch (power button)
+        com.example.openradiofm.ui.main.CoverNet.install(this); // personal build: covers download IPv4 first
         mMainHandler.postDelayed(mNpPickTick, PICK_TICK_MS); // personal build: the song picker (same rules as the screen)
         com.example.openradiofm.ui.main.OutsideTemp.listen(this); // keep catching it while the radio plays in the background
         mNotificationManager = (NotificationManager) getSystemService(NOTIFICATION_SERVICE);
@@ -1738,6 +1755,33 @@ public class RadioMediaService extends MediaBrowserServiceCompat {
             mNpNames = com.example.openradiofm.ui.main.OnlineLogos.allNames(this, f, heard);
         }
         String names = mNpNames + " " + mNpPicker.scrollNames();
+        if (f != mNpLastFreq) {
+            mNpLastFreq = f;
+            mNpLastArtist = mNpLastSong = mNpLastCover = null;
+        }
+        // Personal build: the song went (an ad, the hold ran out), and the station names it again, however
+        // patchy ("B97.3 - Hark     Herald     ls S    - Amy Gr"): back at once, not after a whole copy.
+        String chip = com.example.openradiofm.data.source.MT8163Engine.sChipRt;
+        if (mNpArtist == null && mNpLastArtist != null
+                && com.example.openradiofm.ui.main.SongArt.fits(mNpLastArtist, mNpLastSong, chip)) {
+            com.example.openradiofm.ui.main.Forensics.log("SERVICE", "song back: " + mNpLastArtist + " / " + mNpLastSong
+                    + " (the station names it again [" + chip.trim() + "])");
+            mNpArtist = mNpLastArtist;
+            mNpSong = mNpLastSong;
+            mNpCoverUrl = mNpLastCover;
+            mNpRtHidden = false;
+            clearSongLater();
+            emitNowPlaying();
+        }
+        // Personal build: a clean song line the chip has held for a tick is searched early (SongArt.early).
+        if (chip.equals(mNpEarlySeen)) {
+            if (!chip.equals(mNpEarlyDone)) {
+                mNpEarlyDone = chip;
+                com.example.openradiofm.ui.main.SongArt.early(this, chip, names);
+            }
+        } else {
+            mNpEarlySeen = chip;
+        }
         String text = mNpPicker.tick(mNpPs, mNpRt, names, android.os.SystemClock.elapsedRealtime());
         if (text != null) {
             lookupSong(text, names);
@@ -1788,6 +1832,10 @@ public class RadioMediaService extends MediaBrowserServiceCompat {
                             mNpArtist = song.artist;
                             mNpSong = song.title;
                             mNpCoverUrl = song.artUrl;
+                            mNpLastArtist = song.artist;
+                            mNpLastSong = song.title;
+                            mNpLastCover = song.artUrl;
+                            mNpLastFreq = mNpFreqKhz;
                             // Personal build: the Recent list (station as CarLink shows it: "96.1 The Rock").
                             String freq = formatFrequency(mNpFreqKhz);
                             String name = mNpStation == null ? "" : mNpStation.trim();

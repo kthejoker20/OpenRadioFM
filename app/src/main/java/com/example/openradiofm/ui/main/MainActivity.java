@@ -1357,6 +1357,7 @@ public class MainActivity extends AppCompatActivity implements RadioUiHost {
     protected void onCreate(Bundle savedInstanceState) {
         setTheme(R.style.Theme_OpenRadioFm);
         super.onCreate(savedInstanceState);
+        CoverNet.install(this); // personal build: covers download IPv4 first with longer waits
         MainActivityBootstrap.runAfterSuper(this, savedInstanceState);
     }
 

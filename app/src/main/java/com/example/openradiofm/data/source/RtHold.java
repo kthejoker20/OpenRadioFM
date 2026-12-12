@@ -75,6 +75,16 @@ public final class RtHold {
         return now2 != null ? now2 : passed;
     }
 
+    /**
+     * How long [text] must stay put: a whole one WHOLE_MS; one with holes HOLES_MS, unless its song can
+     * be read already (the artist part whole, SongArt.closeGaps): a weak signal keeps wiping such a
+     * text before 15 s are up, and the song never showed (97.3, two minutes blank).
+     */
+    static long holesWait(String text) {
+        if (!SongArt.incomplete(text)) return WHOLE_MS;
+        return SongArt.closeGaps(text).isEmpty() ? HOLES_MS : WHOLE_MS;
+    }
+
     /** A text is waiting that may still be passed on. */
     public synchronized boolean waiting() {
         for (Pending p : mPending.values()) if (!p.text.isEmpty() && !p.text.equals(mShown)) return true;
@@ -87,9 +97,10 @@ public final class RtHold {
         for (Pending p : mPending.values()) {
             if (p.text.isEmpty() || p.text.equals(mShown)) continue;
             long wait = p.text.length() < SCRAP_LEN ? (mShown.isEmpty() ? HOLES_MS : SCRAP_MS)
-                    : fills(p.raw, mShownRaw) ? (SongArt.incomplete(p.text) ? HOLES_MS : WHOLE_MS)
-                    : mixed(p.raw, mShownRaw) ? MIXED_MS
-                    : SongArt.incomplete(p.text) ? HOLES_MS : WHOLE_MS;
+                    : fills(p.raw, mShownRaw) ? holesWait(p.text)
+                    // (A whole text after a patchy one passed on early is its completion, not a mix.)
+                    : mixed(p.raw, mShownRaw) && !(SongArt.incomplete(mShown) && !SongArt.incomplete(p.text)) ? MIXED_MS
+                    : holesWait(p.text);
             if (now - p.since < wait) continue;
             if (best == null || p.since > best.since) best = p;
         }

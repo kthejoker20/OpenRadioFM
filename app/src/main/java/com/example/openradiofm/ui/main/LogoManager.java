@@ -493,16 +493,16 @@ public class LogoManager {
                 if (ivDynamicBackground.getAlpha() != alpha) ivDynamicBackground.setAlpha(alpha);
                 // Personal build: reload until the picture asked for is the one showing (a result that came
                 // after a station change was dropped, and a cover then never showed), but not while it is
-                // still loading, and a failed one only every 30 seconds.
+                // still loading, and a failed one again after 5 seconds (it was 30: a cover could take 2 1/2 minutes).
                 long nowMs = android.os.SystemClock.elapsedRealtime();
                 boolean loadingThis = mBgLoading && logoUrl.equals(mLastDynamicBgUrl);
-                boolean failedLately = logoUrl.equals(mBgFailedUrl) && nowMs - mBgFailedAt < 30_000;
+                boolean failedLately = logoUrl.equals(mBgFailedUrl) && nowMs - mBgFailedAt < 5_000;
                 boolean needsReload = !loadingThis && !failedLately && (!logoUrl.equals(mShownBgUrl)
                         || ivDynamicBackground.getDrawable() == null
                         || ivDynamicBackground.getVisibility() != View.VISIBLE
                         || mDynamicBgTarget == null);
                 if (!needsReload && !logoUrl.equals(mShownBgUrl)) {
-                    String reason = loadingThis ? "still loading" : failedLately ? "failed under 30 s ago" : "view already set";
+                    String reason = loadingThis ? "still loading" : failedLately ? "failed under 5 s ago" : "view already set";
                     String key = logoUrl + reason;
                     if (!key.equals(mLastSkipKey)) {
                         mLastSkipKey = key;

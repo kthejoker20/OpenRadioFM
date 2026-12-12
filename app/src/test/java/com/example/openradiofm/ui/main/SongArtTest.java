@@ -169,7 +169,16 @@ public class SongArtTest {
         assertEquals("My Own Worst Enemy by LIT", SongArt.closeGaps(rt));
         assertEquals("", SongArt.closeGaps("Through Glass by Sto      our on The HOG!"));
         assertEquals("", SongArt.closeGaps("istm        is Presl"));
-        assertEquals("", SongArt.closeGaps("Danc        he Street by Van Halen on MKE's Classic Rock"));
+        // The artist part whole: searched now, the holes kept so no artist photo is taken for it.
+        assertEquals("Danc   he Street by Van Halen", SongArt.closeGaps("Danc        he Street by Van Halen on MKE's Classic Rock"));
+        assertEquals("It's Beginning To Look A Lot Like Christ   - Michael Buble",
+                SongArt.closeGaps("It's Beginning To Look A Lot Like Christ    - Michael Buble"));
+        assertEquals("", SongArt.closeGaps("B97.3 -      The                        The      - Peabo Bryson"));
+        assertTrue(SongArt.fits("Amy Grant", "Hark! The Herald Angels Sing", "B97.3 - Hark     Herald     ls S    - Amy Gr"));
+        assertTrue(SongArt.fits("Bon Jovi", "Livin' On A Prayer", "Livin' On A Prayer by Bon Jovi on MKE's Classic Rock"));
+        assertFalse(SongArt.fits("Amy Grant", "Hark! The Herald Angels Sing", "It's Beginning To Look A Lot Like Christ    - Michael Buble"));
+        assertFalse(SongArt.fits("Elton John", "Step Into Christmas", "Milwaukee's Home For The Holidays"));
+        assertFalse(SongArt.fits("Bon Jovi", "Livin' On A Prayer", "One Call...That's All! by Injured? Gruber Law on MKE's Classic R"));
         assertEquals("Far Behind by CANDLEBOX", SongArt.closeGaps("Far Behind by CANDLEBOX"));
     }
 

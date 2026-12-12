@@ -21,6 +21,8 @@ public final class Forensics {
     private Forensics() {}
 
     static final String FILE = "radio_debug_log.txt", OLD_FILE = "radio_debug_log.old.txt";
+    /** Personal build: a file this big starts over (the last one kept as OLD_FILE): a whole day's drives. */
+    static final long MAX_BYTES = 8_000_000L;
 
     private static final java.util.Map<String, String> sLast = new java.util.concurrent.ConcurrentHashMap<>();
 
@@ -155,7 +157,7 @@ public final class Forensics {
         IO.execute(() -> {
             try {
                 File f = new File(dir, FILE);
-                if (f.length() > 1_000_000) {
+                if (f.length() > MAX_BYTES) {
                     close();
                     File old = new File(dir, OLD_FILE);
                     old.delete();
