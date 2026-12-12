@@ -120,9 +120,6 @@ public class NightModeManager {
         if (tvPty != null) tvPty.setTextColor(nightBlue);
         if (ivUnitLabel != null) ivUnitLabel.setTextColor(nightBlue);
 
-        // V18.6: Reloj Digital en azul noche
-        TextView tvClock = mActivity.findViewById(R.id.tvDigitalClock);
-        if (tvClock != null) tvClock.setTextColor(nightBlue);
 
         // Icono de banda FM
         TextView ivBandIndicator = mActivity.findViewById(R.id.ivBandIndicator);
@@ -214,9 +211,6 @@ public class NightModeManager {
         if (tvRdsInfo != null) tvRdsInfo.setTextColor(normalText);
         if (tvPty != null) tvPty.setTextColor(normalText);
 
-        // V18.6: Restaurar reloj a blanco
-        TextView tvClock = mActivity.findViewById(R.id.tvDigitalClock);
-        if (tvClock != null) tvClock.setTextColor(normalText);
 
         // Restaurar iconos
         TextView ivBandIndicator = mActivity.findViewById(R.id.ivBandIndicator);

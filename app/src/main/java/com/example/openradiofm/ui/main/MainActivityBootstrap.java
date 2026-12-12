@@ -24,18 +24,16 @@ final class MainActivityBootstrap {
         initPrefsLayoutFlagsAndStatusBar(a);
         inflateContentAndUiController(a);
         bindSignalMeter(a);
-        ensureFirstRunLanguageCountry(a);
         initUiControllerViewsFontsIcons(a);
         maybeRequestStoragePermission(a);
         initLogoServiceAndPlaybackStack(a);
-        loadLogoAssetsAndSimpleLayoutManager(a);
+        loadLogoAssets(a);
         bootstrapLastFrequencyAndBands(a);
-        initSimpleLayoutIfNeeded(a);
         bindMainFrequencyViewsAndClock(a);
-        applyLogoModeBindIndicatorsAndStreaming(a);
+        bindIndicatorsAndStreaming(a);
         wireRdsIconsAndStereoToggle(a);
         wireCarLogoAndControlPanel(a);
-        initThemeSkinNightAndAutoHideV3(a);
+        initThemeSkinNight(a);
         finalizeBootstrap(a);
     }
 
@@ -70,7 +68,6 @@ final class MainActivityBootstrap {
     private static void restoreInstanceState(MainActivity a, Bundle savedInstanceState) {
         if (savedInstanceState != null) {
             a.mLastFreq = savedInstanceState.getInt("mLastFreq", -1);
-            a.mIsV3 = savedInstanceState.getBoolean("mIsV3", false);
             a.mIsRecreating = true;
             Log.d(MainActivity.TAG, "State Restored: Freq=" + a.mLastFreq + " (Recreation detected)");
         }
@@ -98,48 +95,14 @@ final class MainActivityBootstrap {
             Log.i(MainActivity.TAG, "AM Band forced to enabled for stability.");
         }
 
-        // V5.5.0 Universal: Migración / Inicialización de Modo Conectividad
-        if (!a.mPrefs.contains("pref_offline_mode")) {
-            if (a.mPrefs.contains("pref_logos_online")) {
-                boolean logosOnline = a.mPrefs.getBoolean("pref_logos_online", true);
-                // Si el usuario tenía logos online habilitados (v5.4/v5.2/v5.0), se mantiene en ONLINE (offline = false).
-                // Si venía de v5.5 OFFLINE (donde pref_logos_online era false), se queda en OFFLINE (offline = true).
-                a.mPrefs.edit().putBoolean("pref_offline_mode", !logosOnline).apply();
-            } else {
-                // Instalación limpia: por defecto empieza en OFFLINE
-                a.mPrefs.edit().putBoolean("pref_offline_mode", true).apply();
-            }
-        }
-
-        a.mIsV3 = a.mPrefs.getBoolean("pref_layout_v3", false);
-        a.mIsSimpleLayout = a.mPrefs.getBoolean("pref_layout_simple", false);
-        // Un solo layout activo: Simple gana. Si ambas prefs quedaron true (migración, backup, bug),
-        // la UI es Simple pero a.mIsV3=true hacía que LogoManager ocultara a.mUiMediator.ivMainLogo como en V3.
-        if (a.mIsSimpleLayout) {
-            if (a.mIsV3) {
-                a.mPrefs.edit().putBoolean("pref_layout_v3", false).apply();
-            }
-            a.mIsV3 = false;
-        } else if (a.mIsV3) {
-            a.mIsSimpleLayout = false;
-        }
-
         // V4.8: Manejo de Barra de Estado (Fullscreen condicional)
         a.applyStatusBarVisibility();
     }
 
     private static void inflateContentAndUiController(MainActivity a) {
-        if (a.mIsSimpleLayout) {
-            a.setContentView(R.layout.activity_simple_radio);
-            a.mUiController = new SimpleLayoutController(a);
-        } else if (a.mIsV3) {
-            a.setContentView(R.layout.activity_main_v3);
-            a.mUiController = new V3LayoutController(a);
-        } else {
-            a.setContentView(R.layout.activity_main);
-            a.mUiController = new MainLayoutController(a);
-            a.applyLayout2SidePreference();
-        }
+        a.setContentView(R.layout.activity_main);
+        a.mUiController = new MainLayoutController(a);
+        a.applyLayout2SidePreference();
         a.mUiMediator.bindViews();
     }
 
@@ -148,12 +111,6 @@ final class MainActivityBootstrap {
         a.mSignalMeterCoordinator = new SignalMeterCoordinator(a);
         a.mSignalMeterCoordinator.bind(a.mUiMediator.ivSignalLevel, a.mSignalBarsView);
         a.mSignalMeterCoordinator.applyModeVisibility();
-    }
-
-    private static void ensureFirstRunLanguageCountry(MainActivity a) {
-        // Primer inicio tras instalación: solicitar idioma y país.
-        // Explicación: mejora la selección de logos y streaming (filtrado por country_code en Supabase).
-        a.ensureFirstRunLanguageAndCountry();
     }
 
     private static void initUiControllerViewsFontsIcons(MainActivity a) {
@@ -170,13 +127,11 @@ final class MainActivityBootstrap {
             root.post(() -> {
                 try { a.applyFonts(); } catch (Exception ignored) {}
                 try { a.applyIconPack(); } catch (Exception ignored) {}
-                try { a.ensureConnectivityModeNotice(); } catch (Exception ignored) {}
             });
         } else {
             // Fallback (no debería ocurrir)
             a.applyFonts();
             a.applyIconPack();
-            a.ensureConnectivityModeNotice();
         }
 
         // VXX: Aplicar relieve opcional de logos
@@ -197,9 +152,6 @@ final class MainActivityBootstrap {
     private static void initLogoServiceAndPlaybackStack(MainActivity a) {
         // V13: Inicializar Managers agnósticos
         a.mLogoManager = new LogoManager(a);
-        if (a.mRepository != null && a.mRepository.getSupabaseSource() != null) {
-            a.mSupabaseSyncManager = new com.example.openradiofm.data.source.SupabaseSyncManager(a, a.mRepository.getSupabaseSource());
-        }
         a.mServiceController = new RadioServiceController(a, a.mPrefs, a.mServiceListener);
 
         // V16: NightMode y History Managers
@@ -297,12 +249,9 @@ final class MainActivityBootstrap {
         a.mDeviceManager = new DeviceManager(a);
     }
 
-    private static void loadLogoAssetsAndSimpleLayoutManager(MainActivity a) {
+    private static void loadLogoAssets(MainActivity a) {
         // V2.0: Cargar fondo personalizado si existe
         a.mLogoManager.loadCustomBackground();
-        a.mLogoManager.loadCarLogo();
-
-        a.mSimpleLayoutManager = new SimpleLayoutManager(a);
     }
 
     private static void bootstrapLastFrequencyAndBands(MainActivity a) {
@@ -393,12 +342,6 @@ final class MainActivityBootstrap {
         a.mStartupFqGuards.startupRetuneAttempts = 0;
     }
 
-    private static void initSimpleLayoutIfNeeded(MainActivity a) {
-        if (a.mIsSimpleLayout) {
-            a.mSimpleLayoutManager.initViews(a.findViewById(android.R.id.content));
-        }
-    }
-
     private static void bindMainFrequencyViewsAndClock(MainActivity a) {
         // Bind Views
         a.tvFrequency = a.findViewById(R.id.tvFrequency);
@@ -417,24 +360,10 @@ final class MainActivityBootstrap {
 
         a.ivBandIndicator = a.findViewById(R.id.ivBandIndicator);
         a.ivUnitLabel = a.findViewById(R.id.ivUnitLabel);
-
-        // V18.5: Inicializar Reloj Digital
-        a.mClockHandler = new android.os.Handler(android.os.Looper.getMainLooper());
-        a.mClockRunnable = new Runnable() {
-            @Override
-            public void run() {
-                if (a.mUiMediator.tvDigitalClock != null && a.mUiMediator.tvDigitalClock.getVisibility() == View.VISIBLE) {
-                    java.text.SimpleDateFormat sdf = new java.text.SimpleDateFormat("HH:mm", java.util.Locale.getDefault());
-                    a.mUiMediator.tvDigitalClock.setText(sdf.format(new java.util.Date()));
-                }
-                a.mClockHandler.postDelayed(this, 10000); // 10 segs (suficiente para HH:mm)
-            }
-        };
     }
 
-    private static void applyLogoModeBindIndicatorsAndStreaming(MainActivity a) {
+    private static void bindIndicatorsAndStreaming(MainActivity a) {
         // Aplicar preferencias iniciales
-        a.applyLogoModePreference();
         a.ivFavoriteIndicator = a.findViewById(R.id.ivFavoriteIndicator);
         a.ivStereoIcon = a.findViewById(R.id.ivStereoIcon);
         a.ivAfIcon = a.findViewById(R.id.ivAfIcon);
@@ -502,19 +431,6 @@ final class MainActivityBootstrap {
     }
 
     private static void wireCarLogoAndControlPanel(MainActivity a) {
-        // V16.2: Skin cycling remains in Car Logo (as it's more visual)
-        if (a.mUiMediator.ivCarLogo != null) {
-            a.mUiMediator.ivCarLogo.setOnClickListener(v -> {
-                com.example.openradiofm.ui.theme.ThemeManager.Skin next = a.mThemeManager.cycleSkin();
-                a.applySkin(next);
-                a.showToast(a.getString(R.string.toast_skin_colon, next.displayName));
-            });
-            a.mUiMediator.ivCarLogo.setOnLongClickListener(v -> {
-                if (a.mDialogManager != null) a.mDialogManager.showHistoryDialog();
-                return true;
-            });
-        }
-
         // Indicators Binding - REMOVED
 
         // Configurar controles (Delegados a ControlPanelManager)
@@ -526,35 +442,11 @@ final class MainActivityBootstrap {
         // V16.2: Inicializar ThemeManager
     }
 
-    private static void initThemeSkinNightAndAutoHideV3(MainActivity a) {
+    private static void initThemeSkinNight(MainActivity a) {
         a.mThemeManager = new com.example.openradiofm.ui.theme.ThemeManager(a);
         a.mThemeManager.setLayoutPrefs(a.mPrefs);
-        // V2.5: Eliminado SkinAppliedListener redundante. a.applySkin() ahora gestiona todo secuencialmente.
         a.applySkin(a.mThemeManager.getCurrentSkin());
         a.checkAndApplyNightMode(); // V4: Automatic Night Mode
-
-        // V18.6: Auto-hide bottom controls initialization
-
-        a.mAutoHideHandler = new android.os.Handler(android.os.Looper.getMainLooper());
-        a.mAutoHideRunnable = () -> a.hideBottomControls();
-
-        // En Layout V3, interceptar toques en el fondo para mostrar controles
-        if (a.isV3LayoutActive()) {
-            android.view.View root = a.findViewById(R.id.rootLayout);
-            if (root != null) {
-                root.setOnTouchListener((v, event) -> {
-                    if (event.getAction() == android.view.MotionEvent.ACTION_DOWN) {
-                        if (a.mControlsHidden) {
-                            a.showBottomControls();
-                        } else {
-                            a.resetAutoHideTimer();
-                        }
-                    }
-                    return false; // Permitir que otros elementos reciban el toque
-                });
-            }
-            a.resetAutoHideTimer();
-        }
 
         // Seeking Logic (Delegated to ControlPanelManager)
     }
@@ -578,7 +470,6 @@ final class MainActivityBootstrap {
             try { a.applyFonts(); } catch (Exception ignored) {}
             try { a.setupCreditsEasterEgg(); } catch (Exception ignored) {}
             try { a.scheduleRadioUiResyncAfterRecreation(); } catch (Exception ignored) {}
-            try { a.adjustLayoutForDPI(); } catch (Exception ignored) {}
         };
         if (root != null) {
             root.post(late);

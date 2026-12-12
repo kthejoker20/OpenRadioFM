@@ -117,8 +117,6 @@ public class LifecycleCoordinator {
 
     public void onDestroy() {
         if (mHost.getMainHandler() != null) mHost.getMainHandler().removeCallbacksAndMessages(null);
-        if (mHost.getAutoHideHandler() != null) mHost.getAutoHideHandler().removeCallbacksAndMessages(null);
-        if (mHost.getClockHandler() != null) mHost.getClockHandler().removeCallbacksAndMessages(null);
 
         boolean recreating = mHost.isHostChangingConfigurations() || !mHost.isHostFinishing();
         Log.d(TAG, "onDestroy: Limpiando recursos. recreating=" + recreating + " (isFinishing=" + mHost.isHostFinishing() + ")");

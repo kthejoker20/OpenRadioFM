@@ -57,20 +57,10 @@ public class IconPackManager {
         return (mPrefs != null) ? mPrefs.getInt(PREF_KEY, PACK_DEFAULT) : PACK_DEFAULT;
     }
 
-    public void setSelectedPack(int pack) {
-        if (mPrefs == null) return;
-        mPrefs.edit().putInt(PREF_KEY, pack).apply();
-        mCache.clear();
-    }
-
     /** Packs SVG (Material, Lucide, Remix, Awesome, Tabler): mismo tinte que PNG. */
     public static boolean isSvgTemplatePack(int packId) {
         return packId == PACK_GOOGLE_P3 || packId == PACK_LUCIDE_P4 || packId == PACK_REMIX_P5
                 || packId == PACK_AWESOME_P6 || packId == PACK_TABLER_P7;
-    }
-
-    public boolean usesSvgTemplatePack() {
-        return isSvgTemplatePack(getSelectedPack());
     }
 
     public void apply(ImageView iv, String baseName, int fallbackResId) {

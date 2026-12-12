@@ -172,14 +172,6 @@ public class OnlineStreamManager {
         this.mListener = listener;
     }
 
-    public void toggleStream(String url) {
-        if (mIsPlaying || mIsLoading) {
-            stopStream();
-        } else {
-            startStream(url);
-        }
-    }
-
     public void startStream(String url) {
         if (url == null || url.isEmpty()) {
             if (mListener != null) mListener.onStreamError("URL de streaming no disponible");
@@ -437,7 +429,7 @@ public class OnlineStreamManager {
         } catch (Exception e) {
             mIsLoading = false;
             Log.e(TAG, "Error preparando ExoPlayer", e);
-            if (mListener != null) mListener.onStreamError("Error crítico al iniciar stream");
+            if (mListener != null) mListener.onStreamError("Could not start the stream");
             stopStream();
         }
     }

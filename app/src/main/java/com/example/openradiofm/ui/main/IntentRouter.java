@@ -5,7 +5,6 @@ import android.util.Log;
 
 import com.example.openradiofm.R;
 import com.example.openradiofm.data.source.K706Engine;
-import com.example.openradiofm.widget.OpenRadioFmWidgetProvider;
 
 /**
  * Rutas de entrada: {@code onNewIntent} (widget / hijacker K706) y resultados de permisos
@@ -24,7 +23,6 @@ public final class IntentRouter {
         if (intent == null) return;
         handleLauncherMainEntry(a, intent);
         handleK706McuReassertFromHijacker(a, intent);
-        handleWidgetDeepLinks(a, intent);
     }
 
     /**
@@ -66,40 +64,6 @@ public final class IntentRouter {
                 Log.w(MainActivity.TAG, "K706: reassert MCU listener falló (" + reason + ")", e);
             }
         }, delayMs);
-    }
-
-    private static void handleWidgetDeepLinks(MainActivity a, android.content.Intent intent) {
-        if (intent == null) return;
-        try {
-            if (intent.getBooleanExtra(OpenRadioFmWidgetProvider.EXTRA_WIDGET_SHOW_INFO, false)) {
-                int freq = intent.getIntExtra("freq_khz", 0);
-                int band = intent.getIntExtra("band", 0);
-                String ps = intent.getStringExtra("ps");
-                String bandTxt;
-                if (band == MainActivity.BAND_FM1) bandTxt = "FM1";
-                else if (band == MainActivity.BAND_FM2) bandTxt = "FM2";
-                else if (band == MainActivity.BAND_FM3) bandTxt = "FM3";
-                else if (band == MainActivity.BAND_AM1) bandTxt = "AM1";
-                else if (band == MainActivity.BAND_AM2) bandTxt = "AM2";
-                else bandTxt = "FM1";
-                String freqTxt = (freq > 0)
-                        ? ((band == MainActivity.BAND_AM1 || band == MainActivity.BAND_AM2)
-                        ? (freq + " kHz")
-                        : String.format(java.util.Locale.US, "%.2f MHz", freq / 1000.0))
-                        : "—";
-                String psTxt = (ps != null && !ps.trim().isEmpty()) ? ps.trim() : "—";
-                new android.app.AlertDialog.Builder(a)
-                        .setTitle("OpenRadioFM")
-                        .setMessage(bandTxt + " · " + freqTxt + "\n" + psTxt)
-                        .setPositiveButton(android.R.string.ok, null)
-                        .show();
-            }
-            if (intent.getBooleanExtra(OpenRadioFmWidgetProvider.EXTRA_WIDGET_OPEN_FAVORITES_DIALOG, false)) {
-                if (a.mDialogManager != null) {
-                    a.mDialogManager.showSaveLoadFavoritesDialog();
-                }
-            }
-        } catch (Exception ignored) {}
     }
 
     static void dispatchPermissionsResult(MainActivity a, int requestCode, String[] permissions, int[] grantResults) {

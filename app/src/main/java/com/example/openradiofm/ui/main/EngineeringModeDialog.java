@@ -174,7 +174,7 @@ public class EngineeringModeDialog extends Dialog {
             swMt8163McuDirect.setOnCheckedChangeListener((btn, checked) -> {
                 try { mPrefs.edit().putBoolean("pref_mt8163_mcu_direct", checked).apply(); } catch (Exception ignored) {}
                 logEvent("DEV", "pref_mt8163_mcu_direct=" + checked);
-                logEvent("INFO", "Reinicia la app para aplicar (MT8163 sin com.hcn.autoradio)");
+                logEvent("INFO", "Restart the app to apply (MT8163 without com.hcn.autoradio)");
             });
         }
 

@@ -61,9 +61,6 @@ public final class StreamingUiCoordinator {
     static void updateDataActivityUi(MainActivity a) {
         if (a.ivDataActivity == null) return;
 
-        boolean offlineMode = a.mPrefs.getBoolean("pref_offline_mode", true);
-        boolean onlineEnabled = !offlineMode;
-
         long now = System.currentTimeMillis();
         boolean isConnected;
         if (now - a.mLastInternetCheckTime < 10000) {
@@ -74,7 +71,7 @@ public final class StreamingUiCoordinator {
             a.mLastInternetCheckTime = now;
         }
 
-        if (!onlineEnabled || !isConnected) {
+        if (!isConnected) {
             MainActivity.setVisibilityIfChanged(a.ivDataActivity, View.GONE);
             if (a.mUiMediator != null && a.mUiMediator.ivDataActivityIcon != null) {
                 MainActivity.setVisibilityIfChanged(a.mUiMediator.ivDataActivityIcon, View.GONE);
@@ -96,7 +93,7 @@ public final class StreamingUiCoordinator {
         a.mDataActivityIndicatorManager.render(
                 true,
                 isConnected,
-                a.mActiveDataOps,
+                0,
                 playing,
                 loading,
                 skin,

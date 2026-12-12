@@ -92,9 +92,6 @@ public interface RadioUiHost {
      */
     void beginRdsLogoTransitionAfterTune(String lastPsSnapshot);
 
-    /** Evita contribuciones nube hasta que la frecuencia se estabilice (mismo plazo que en {@link MainActivity}). */
-    void armCloudContribFreqSettleWindow();
-
     /** Fuerza recarga de logo en la siguiente petición (equiv. {@code mLastLogoUrl = ""}). */
     void clearCachedLogoUrl();
 
@@ -106,10 +103,6 @@ public interface RadioUiHost {
     boolean isPowerOffRequested();
 
     Handler getMainHandler();
-
-    Handler getAutoHideHandler();
-
-    Handler getClockHandler();
 
     ExecutorService getStationInfoExecutor();
 

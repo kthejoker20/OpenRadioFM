@@ -108,10 +108,6 @@ public class EngineCallbackCoordinator implements RadioEngineCallback, RDSManage
         if (mHost.getRadioSessionController() != null) {
             mHost.getRadioSessionController().onRdsName(name);
         }
-        if (mHost.getFreqStateManager() != null && mHost.getFreqStateManager().shouldBlockTransitionalRdsName(name)) {
-            Log.d(TAG, "onRdsName: bloqueado PS previo en transición (" + (name != null ? name.trim() : "") + ")");
-            return;
-        }
         mHost.runOnHostUiThread(() -> {
             if (mHost.getRdsManager() != null) {
                 mHost.getRdsManager().onRdsName(name);
@@ -233,10 +229,6 @@ public class EngineCallbackCoordinator implements RadioEngineCallback, RDSManage
     // RDSManager.RDSListener implementation
     @Override
     public void onRdsNameConfirmed(String name) {
-        if (mHost.getFreqStateManager() != null && mHost.getFreqStateManager().shouldBlockTransitionalRdsName(name)) {
-            Log.d(TAG, "RDS guard activo: ignorando PS transitorio '" + name + "'");
-            return;
-        }
         if (mHost.getRadioRepository() != null && mHost.getRadioEngine() != null) {
             int freq = mHost.getRadioEngine().getCurrentFreq();
             mHost.getRadioRepository().saveRdsName(freq, name);

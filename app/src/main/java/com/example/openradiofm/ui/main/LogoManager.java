@@ -52,7 +52,6 @@ public class LogoManager {
     private CustomTarget<Drawable> mDynamicBgTarget;
 
     // V2.4: State guards to avoid redundant reloads/flicker
-    private int mLastFallbackResId = -1;
     private String mLastDynamicBgUrl = null;
     private String mLastStationLogoUrl = null;
     private int mLastBgMode = Integer.MIN_VALUE;
@@ -111,14 +110,6 @@ public class LogoManager {
         }
         outWh[0] = w;
         outWh[1] = h;
-    }
-
-    /** Layout Simple: el logo vive dentro de {@link R.id#boxLogoSimple}; debe quedar visible al cargar emisora. */
-    private void ensureSimpleLogoBoxVisible() {
-        View box = mActivity.findViewById(R.id.boxLogoSimple);
-        if (box != null) {
-            MainActivity.setVisibilityIfChanged(box, View.VISIBLE);
-        }
     }
 
     /**
@@ -269,23 +260,11 @@ public class LogoManager {
         if (iv == null) return;
         if (!isActivityUsable()) return;
 
-        // V13.9.1: Ocultar logo principal en Layout 3 (V3)
-        if (iv.getId() == R.id.ivMainLogo && mActivity.isV3LayoutActive()) {
-            iv.setVisibility(View.GONE);
-            return;
-        }
-
         // V2/Simple: fallback de emisora = ic_toast (sin RoundedCorners: más nítido al escalar).
         if (iv.getId() == R.id.ivMainLogo) {
             iv.setVisibility(View.VISIBLE);
             iv.setAlpha(1.0f);
             iv.setScaleType(ImageView.ScaleType.FIT_CENTER);
-            if (mActivity.mIsSimpleLayout) {
-                View box = mActivity.findViewById(R.id.boxLogoSimple);
-                if (box != null) {
-                    MainActivity.setVisibilityIfChanged(box, View.VISIBLE);
-                }
-            }
             iv.setTag(R.id.tag_logo_url, null);
             try {
                 Glide.with(iv).clear(iv);
@@ -336,51 +315,6 @@ public class LogoManager {
             } catch (Exception ignored) {}
         }
         return System.currentTimeMillis();
-    }
-
-    /**
-     * Carga {@code car_logo.png} en {@link R.id#ivCarLogo} (Layout V3 / reloj vs coche).
-     * El slot {@link R.id#ivMainLogo} en V2/Simple lo rellena {@link #applyFallbackLogo(ImageView)} (ic_toast).
-     */
-    public void loadCarLogo() {
-        if (!isActivityUsable()) return;
-        ImageView ivCarLogo = mActivity.findViewById(R.id.ivCarLogo);
-        ImageView ivMainLogo = mActivity.findViewById(R.id.ivMainLogo);
-
-        int logoMode = (mActivity.mPrefs != null) ? mActivity.mPrefs.getInt("pref_logo_mode", 0) : 0;
-        if (logoMode == 1) {
-            // Modo reloj activo: no mostrar el logo del coche para evitar solapamiento
-            if (ivCarLogo != null) {
-                ivCarLogo.setVisibility(View.GONE);
-            }
-            if (ivMainLogo != null) {
-                applyFallbackLogo(ivMainLogo);
-            }
-            return;
-        }
-
-        File logoFile = resolveExistingFile("car_logo.png");
-        boolean logoExists = logoFile != null && logoFile.exists();
-
-        if (ivCarLogo != null) {
-            if (logoExists) {
-                ivCarLogo.setVisibility(View.VISIBLE);
-                ivCarLogo.setImageDrawable(null); // Clear overlap
-                Glide.with(ivCarLogo)
-                        .load(logoFile)
-                        .signature(new ObjectKey(logoFile.lastModified()))
-                        .diskCacheStrategy(DiskCacheStrategy.RESOURCE)
-                        .transform(new RoundedCorners(24))
-                        .transition(DrawableTransitionOptions.withCrossFade())
-                        .into(ivCarLogo);
-            } else {
-                ivCarLogo.setVisibility(View.INVISIBLE);
-            }
-        }
-
-        if (ivMainLogo != null) {
-            applyFallbackLogo(ivMainLogo);
-        }
     }
 
     /**
@@ -471,10 +405,6 @@ public class LogoManager {
 
     private void showDynamicBackground(String logoUrl) {
         if (!isActivityUsable()) return;
-        // V18.6: El Simple Layout gestiona su propio fondo dinámico basado en paletas.
-        // Evitamos que LogoManager interfiera para no mezclar diseños.
-        if (mActivity.mIsSimpleLayout) return;
-
         ImageView ivDynamicBackground = mActivity.findViewById(R.id.ivDynamicBackground);
         if (ivDynamicBackground == null) return;
 
@@ -627,25 +557,6 @@ public class LogoManager {
         if (!isActivityUsable()) return;
         mLastStationLogoUrl = null;
 
-        // Layout V3: el logo de emisora no se muestra en ivMainLogo (GONE), pero Glide/ivDynamicBackground
-        // podían dejar arte detrás del TextView de frecuencia (QS6, zapping). Reset duro al limpiar.
-        if (mActivity.isV3LayoutActive()) {
-            mActivity.mLastLogoUrl = "";
-            ImageView ivMainLogo = mActivity.findViewById(R.id.ivMainLogo);
-            if (ivMainLogo != null) {
-                try {
-                    Glide.with(mActivity.getApplicationContext()).clear(ivMainLogo);
-                } catch (Exception ignored) {
-                }
-                ivMainLogo.setTag(R.id.tag_logo_url, null);
-                ivMainLogo.setImageDrawable(null);
-                MainActivity.setVisibilityIfChanged(ivMainLogo, View.GONE);
-            }
-            ImageView ivDyn = mActivity.findViewById(R.id.ivDynamicBackground);
-            clearDynamicBackdropHard(ivDyn);
-            return;
-        }
-
         ImageView ivMainLogo = mActivity.findViewById(R.id.ivMainLogo);
         if (ivMainLogo != null) {
             ivMainLogo.setTag(R.id.tag_logo_url, null);
@@ -674,21 +585,9 @@ public class LogoManager {
                 mActivity.mLogoCachePerBand.put(bandCacheKey, cachedUrl);
             }
             if (ivMainLogo != null) {
-                if (mActivity.isV3LayoutActive()) {
-                    try {
-                        Glide.with(mActivity.getApplicationContext()).clear(ivMainLogo);
-                    } catch (Exception ignored) {
-                    }
+                ivMainLogo.setVisibility(View.VISIBLE);
+                if (!sameUrlAsLast) {
                     ivMainLogo.setImageDrawable(null);
-                    ivMainLogo.setVisibility(View.GONE);
-                } else {
-                    ivMainLogo.setVisibility(View.VISIBLE);
-                    if (!sameUrlAsLast) {
-                        ivMainLogo.setImageDrawable(null);
-                    }
-                }
-                if (mActivity.mIsSimpleLayout) {
-                    ensureSimpleLogoBoxVisible();
                 }
 
                 Glide.with(ivMainLogo)
@@ -709,10 +608,6 @@ public class LogoManager {
                                 if (mActivity.isFinishing() || mActivity.isDestroyed()) return;
                                 if (!isLogoRequestStillValid(logoGen, freq, band)) return;
                                 super.onResourceReady(resource, transition);
-
-                                if (mActivity.mIsSimpleLayout && mActivity.mSimpleLayoutManager != null) {
-                                    mActivity.mSimpleLayoutManager.updateLogoPalette(resource);
-                                }
 
                                 if (mActivity.mMediaSessionManager != null) {
                                     String rdsName = (mActivity.mLastPs != null) ? mActivity.mLastPs : "";
@@ -740,10 +635,7 @@ public class LogoManager {
             }
 
             // Cache-first UX: fallback inmediato (ic_toast) mientras llega el lookup (local/cache/red).
-            if (ivMainLogo != null && !mActivity.isV3LayoutActive()) {
-                if (mActivity.mIsSimpleLayout) {
-                    ensureSimpleLogoBoxVisible();
-                }
+            if (ivMainLogo != null) {
                 applyFallbackLogo(ivMainLogo);
             }
 
@@ -759,21 +651,9 @@ public class LogoManager {
                             mActivity.mLogoCachePerBand.put(bandCacheKey, url);
                         }
                         if (ivMainLogo != null) {
-                            if (mActivity.isV3LayoutActive()) {
-                                try {
-                                    Glide.with(mActivity.getApplicationContext()).clear(ivMainLogo);
-                                } catch (Exception ignored) {
-                                }
+                            ivMainLogo.setVisibility(View.VISIBLE);
+                            if (!sameAsLast) {
                                 ivMainLogo.setImageDrawable(null);
-                                ivMainLogo.setVisibility(View.GONE);
-                            } else {
-                                ivMainLogo.setVisibility(View.VISIBLE);
-                                if (!sameAsLast) {
-                                    ivMainLogo.setImageDrawable(null);
-                                }
-                            }
-                            if (mActivity.mIsSimpleLayout) {
-                                ensureSimpleLogoBoxVisible();
                             }
 
                             Glide.with(ivMainLogo)
@@ -794,9 +674,6 @@ public class LogoManager {
                                             if (mActivity.isFinishing() || mActivity.isDestroyed()) return;
                                             if (!isLogoRequestStillValid(logoGen, freq, band)) return;
                                             super.onResourceReady(resource, transition);
-                                            if (mActivity.mIsSimpleLayout && mActivity.mSimpleLayoutManager != null) {
-                                                mActivity.mSimpleLayoutManager.updateLogoPalette(resource);
-                                            }
                                             if (mActivity.mMediaSessionManager != null) {
                                                 String rdsName = (mActivity.mLastPs != null) ? mActivity.mLastPs : "";
                                                 String freqStr = String.format("%.1f MHz", freq / 1000.0f);
@@ -810,11 +687,7 @@ public class LogoManager {
                         mActivity.mLastLogoUrl = "";
                         mActivity.mLogoCachePerBand.remove(bandCacheKey);
                         if (ivMainLogo != null) {
-                            if (mActivity.mIsSimpleLayout && mActivity.mSimpleLayoutManager != null) {
-                                mActivity.mSimpleLayoutManager.setDefaultState();
-                            }
                             applyFallbackLogo(ivMainLogo);
-                            if (mActivity.isV3LayoutActive()) ivMainLogo.setVisibility(View.GONE);
                         }
                         updateDynamicBackground(null);
                     }
@@ -834,7 +707,7 @@ public class LogoManager {
             public boolean onLoadFailed(@Nullable GlideException e, Object model,
                     Target<android.graphics.Bitmap> target, boolean isFirstResource) {
                 if (mActivity.isFinishing() || mActivity.isDestroyed()) return false;
-                if (mActivity.isV3LayoutActive() || iv == null) return false;
+                if (iv == null) return false;
                 if (!isLogoRequestStillValid(logoGen, freq, band)) return true;
                 // CRÍTICO (Glide): no se puede llamar a into()/clear() dentro de callbacks del listener.
                 // Post al main looper para ejecutar el fallback fuera de la pila de Glide.
@@ -892,10 +765,6 @@ public class LogoManager {
             ImageView ivMainLogo = mActivity.findViewById(R.id.ivMainLogo);
             if (ivMainLogo != null) {
                 Glide.with(appCtx).clear(ivMainLogo);
-            }
-            ImageView ivCarLogo = mActivity.findViewById(R.id.ivCarLogo);
-            if (ivCarLogo != null) {
-                Glide.with(appCtx).clear(ivCarLogo);
             }
             ImageView ivDynamicBackground = mActivity.findViewById(R.id.ivDynamicBackground);
             if (ivDynamicBackground != null) {

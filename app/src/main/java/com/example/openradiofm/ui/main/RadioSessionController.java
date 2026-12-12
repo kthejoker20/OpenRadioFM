@@ -63,10 +63,6 @@ public class RadioSessionController {
         dispatchStateToListener(listener, currentState);
     }
 
-    public void removeListener(@NonNull RadioSessionListener listener) {
-        listeners.remove(listener);
-    }
-
     public void play() {
         updateState(currentState.freqKhz, currentState.band, true, false,
                 currentState.accOn, currentState.rdsName, currentState.rdsText, currentState.pty, currentState.pi);
@@ -93,21 +89,6 @@ public class RadioSessionController {
             }
         } catch (Exception ignored) {
         }
-    }
-
-    public void toggleMute() {
-        if (currentState.isMuted) {
-            play();
-        } else {
-            pause();
-        }
-    }
-
-    public void tuneTo(int freqKhz) {
-        if (freqKhz <= 0) return;
-        engine.tune(freqKhz);
-        updateState(freqKhz, currentState.band, currentState.isPlaying, currentState.isMuted,
-                currentState.accOn, currentState.rdsName, currentState.rdsText, currentState.pty, currentState.pi);
     }
 
     public void nextFavorite() {

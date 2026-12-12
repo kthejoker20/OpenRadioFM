@@ -20,14 +20,11 @@ public class UiViewMediator {
     public ImageButton btnPowerOff;
     public ImageButton btnAutoScan;
     public ImageButton btnLocDx;
-    public View bottomControls;
     public View rootLayout;
     
     // Vistas de Estado Global
-    public TextView tvDigitalClock;
     public FrameLayout ivDataActivity; // Contenedor para el indicador de datos
     public ImageView ivDataActivityIcon;
-    public ImageView ivCarLogo;
     public ImageView ivMainLogo;
     public ImageView ivDynamicBackground;
     public View boxFrequency;
@@ -50,13 +47,10 @@ public class UiViewMediator {
         btnPowerOff = mActivity.findViewById(R.id.btnPowerOff);
         btnAutoScan = mActivity.findViewById(R.id.btnAutoScan);
         btnLocDx = mActivity.findViewById(R.id.btnLocDx);
-        bottomControls = mActivity.findViewById(R.id.bottomControls);
         rootLayout = mActivity.findViewById(R.id.rootLayout);
 
-        tvDigitalClock = mActivity.findViewById(R.id.tvDigitalClock);
         ivDataActivity = mActivity.findViewById(R.id.ivDataActivity);
         ivDataActivityIcon = mActivity.findViewById(R.id.ivDataActivityIcon);
-        ivCarLogo = mActivity.findViewById(R.id.ivCarLogo);
         ivMainLogo = mActivity.findViewById(R.id.ivMainLogo);
         ivDynamicBackground = mActivity.findViewById(R.id.ivDynamicBackground);
         boxFrequency = mActivity.findViewById(R.id.boxFrequency);
@@ -66,15 +60,4 @@ public class UiViewMediator {
         mSignalBarsView = mActivity.findViewById(R.id.viewSignalBars);
     }
 
-    public void setMuteStatus(boolean isMuted) {
-        if (btnMute != null) {
-            btnMute.setImageResource(isMuted ? R.drawable.radio_mute_p : R.drawable.radio_mute_n);
-        }
-    }
-
-    public void toggleBottomControls(boolean show) {
-        if (bottomControls != null) {
-            bottomControls.setVisibility(show ? View.VISIBLE : View.GONE);
-        }
-    }
 }

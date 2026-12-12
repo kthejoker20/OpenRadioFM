@@ -71,10 +71,6 @@ public class SignalBarsView extends View {
         invalidate();
     }
 
-    public int getLitCount() {
-        return mLitCount;
-    }
-
     private static int dp(View v, float dp) {
         return (int) TypedValue.applyDimension(
                 TypedValue.COMPLEX_UNIT_DIP, dp, v.getResources().getDisplayMetrics());

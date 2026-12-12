@@ -137,9 +137,9 @@ public class HistoryManager {
                 lv.setAdapter(adapter);
                 lv.setOnItemClickListener((parent, itemView, which, id) -> {
                     try {
-                        boolean layoutChanged = applyMenuOptionsFromJson(finalFiles[which]);
+                        applyMenuOptionsFromJson(finalFiles[which]);
                         mActivity.showStyledToast(String.format(mActivity.getString(R.string.backup_loaded), finalFiles[which].getName()));
-                        promptRestartAfterImport(layoutChanged);
+                        promptRestartAfterImport();
                     } catch (Exception e) {
                         mActivity.showStyledToast(String.format(mActivity.getString(R.string.backup_error), e.getMessage()));
                     }
@@ -253,17 +253,15 @@ public class HistoryManager {
                         });
                         final int bgGenImport = mActivity.getUiWorkGeneration();
                         AppIoExecutor.execute(() -> {
-                            boolean layoutChanged = false;
                             try {
                                 if (mActivity.isFinishing() || mActivity.isDestroyed()) return;
                                 if (mActivity.getUiWorkGeneration() != bgGenImport) return;
-                                layoutChanged = applyFullBackupFromZip(finalFiles[which], getPreferredRadioLogosDir(), progress, cancelled);
-                                final boolean finalLayoutChanged = layoutChanged;
+                                applyFullBackupFromZip(finalFiles[which], getPreferredRadioLogosDir(), progress, cancelled);
                                 mActivity.runOnUiThread(() -> {
                                     if (mActivity.getUiWorkGeneration() != bgGenImport) return;
                                     try { progress.dismiss(); } catch (Exception ignored) {}
                                     mActivity.showStyledToast(String.format(mActivity.getString(R.string.backup_loaded), finalFiles[which].getName()));
-                                    promptRestartAfterImport(finalLayoutChanged);
+                                    promptRestartAfterImport();
                                 });
                             } catch (Exception e) {
                                 mActivity.runOnUiThread(() -> {
@@ -312,12 +310,7 @@ public class HistoryManager {
         return o;
     }
 
-    private boolean applyMenuOptionsFromJson(File f) throws Exception {
-        boolean beforeV3 = mActivity.getSharedPreferences("RadioPresets", Context.MODE_PRIVATE)
-                .getBoolean("pref_layout_v3", false);
-        boolean beforeSimple = mActivity.getSharedPreferences("RadioPresets", Context.MODE_PRIVATE)
-                .getBoolean("pref_layout_simple", false);
-
+    private void applyMenuOptionsFromJson(File f) throws Exception {
         StringBuilder sb = new StringBuilder();
         BufferedReader r = new BufferedReader(new FileReader(f));
         String line;
@@ -326,12 +319,6 @@ public class HistoryManager {
         org.json.JSONObject root = new org.json.JSONObject(sb.toString());
         if (root.has("RadioPresets")) applyPrefsObject("RadioPresets", root.getJSONObject("RadioPresets"), true);
         if (root.has("ThemePrefs")) applyPrefsObject("ThemePrefs", root.getJSONObject("ThemePrefs"), false);
-
-        boolean afterV3 = mActivity.getSharedPreferences("RadioPresets", Context.MODE_PRIVATE)
-                .getBoolean("pref_layout_v3", false);
-        boolean afterSimple = mActivity.getSharedPreferences("RadioPresets", Context.MODE_PRIVATE)
-                .getBoolean("pref_layout_simple", false);
-        return beforeV3 != afterV3 || beforeSimple != afterSimple;
     }
 
     private void applyPrefsObject(String prefsName, org.json.JSONObject obj, boolean onlyMenuKeys) throws Exception {
@@ -355,47 +342,10 @@ public class HistoryManager {
             }
         }
         e.apply();
-        if ("RadioPresets".equals(prefsName)) {
-            sanitizeExclusiveLayoutFlags(p);
-        }
     }
 
-    /**
-     * Tras importar .ors / orzip / JSON, ambas prefs pueden quedar true; la app prioriza Simple en {@link MainActivity}.
-     * Dejamos prefs coherentes para ThemeManager y backups futuros.
-     */
-    private static void sanitizeExclusiveLayoutFlags(SharedPreferences p) {
-        if (p == null) return;
-        boolean simple = p.getBoolean("pref_layout_simple", false);
-        boolean v3 = p.getBoolean("pref_layout_v3", false);
-        if (simple && v3) {
-            p.edit().putBoolean("pref_layout_v3", false).apply();
-        }
-    }
-
-    private void zipFolderImages(ZipOutputStream zos, File folder, String prefix) throws Exception {
-        if (folder == null || !folder.exists() || !folder.isDirectory()) return;
-        File[] list = folder.listFiles();
-        if (list == null) return;
-        for (File f : list) {
-            if (f.isDirectory()) continue;
-            String n = f.getName().toLowerCase(Locale.ROOT);
-            boolean ok = n.endsWith(".png") || n.endsWith(".jpg") || n.endsWith(".jpeg") || n.endsWith(".webp");
-            if (!ok) continue;
-            ZipEntry ze = new ZipEntry(prefix + f.getName());
-            zos.putNextEntry(ze);
-            copy(new BufferedInputStream(new FileInputStream(f)), zos);
-            zos.closeEntry();
-        }
-    }
-
-    private boolean applyFullBackupFromZip(File zip, File targetDir, android.app.Dialog progress,
+    private void applyFullBackupFromZip(File zip, File targetDir, android.app.Dialog progress,
                                           java.util.concurrent.atomic.AtomicBoolean cancelled) throws Exception {
-        // Detectar cambio de layout (por si hay que reiniciar)
-        boolean beforeV3 = mActivity.getSharedPreferences("RadioPresets", Context.MODE_PRIVATE)
-                .getBoolean("pref_layout_v3", false);
-        boolean beforeSimple = mActivity.getSharedPreferences("RadioPresets", Context.MODE_PRIVATE)
-                .getBoolean("pref_layout_simple", false);
 
         ZipInputStream zis = new ZipInputStream(new BufferedInputStream(new FileInputStream(zip)));
         ZipEntry ze;
@@ -404,7 +354,7 @@ public class HistoryManager {
         while ((ze = zis.getNextEntry()) != null) {
             if (cancelled != null && cancelled.get()) {
                 try { zis.close(); } catch (Exception ignored) {}
-                throw new Exception("Cancelado");
+                throw new Exception("Cancelled");
             }
             String name = ze.getName();
             if ("state.json".equals(name)) {
@@ -418,7 +368,7 @@ public class HistoryManager {
                 copy(zis, os);
                 os.close();
                 filesDone++;
-                updateProgressDialog(progress, "Restaurando logos… " + filesDone, -1);
+                updateProgressDialog(progress, "Restoring logos… " + filesDone, -1);
             }
             zis.closeEntry();
         }
@@ -430,12 +380,6 @@ public class HistoryManager {
             if (root.has("RadioStationNames")) applyPrefsObject("RadioStationNames", root.getJSONObject("RadioStationNames"), false);
             if (root.has("OpenRadioFmWidget")) applyPrefsObject("OpenRadioFmWidget", root.getJSONObject("OpenRadioFmWidget"), false);
         }
-
-        boolean afterV3 = mActivity.getSharedPreferences("RadioPresets", Context.MODE_PRIVATE)
-                .getBoolean("pref_layout_v3", false);
-        boolean afterSimple = mActivity.getSharedPreferences("RadioPresets", Context.MODE_PRIVATE)
-                .getBoolean("pref_layout_simple", false);
-        return beforeV3 != afterV3 || beforeSimple != afterSimple;
     }
 
     private void zipFolderImagesWithProgress(ZipOutputStream zos, File folder, String prefix,
@@ -454,9 +398,9 @@ public class HistoryManager {
         }
         int total = imgs.size();
         for (int i = 0; i < total; i++) {
-            if (cancelled != null && cancelled.get()) throw new Exception("Cancelado");
+            if (cancelled != null && cancelled.get()) throw new Exception("Cancelled");
             File f = imgs.get(i);
-            updateProgressDialog(progress, "Empaquetando logos… " + (i + 1) + "/" + total,
+            updateProgressDialog(progress, "Packing logos… " + (i + 1) + "/" + total,
                     total == 0 ? 0 : (int) (((i + 1) * 100f) / total));
             ZipEntry ze = new ZipEntry(prefix + f.getName());
             zos.putNextEntry(ze);
@@ -524,16 +468,14 @@ public class HistoryManager {
         });
     }
 
-    private void promptRestartAfterImport(boolean layoutChanged) {
+    private void promptRestartAfterImport() {
         try {
-            String msg = layoutChanged
-                    ? "Ajustes cargados. Para aplicar el cambio de layout, reinicia la app."
-                    : "Ajustes cargados. Algunas opciones pueden requerir reiniciar la app.";
+            String msg = "Settings loaded. Some options may need the app restarted.";
             new AlertDialog.Builder(mActivity)
                     .setTitle("OpenRadioFM")
                     .setMessage(msg)
-                    .setPositiveButton("Reiniciar ahora", (d, w) -> mActivity.restartAppForSettings())
-                    .setNegativeButton("Más tarde", null)
+                    .setPositiveButton("Restart now", (d, w) -> mActivity.restartAppForSettings())
+                    .setNegativeButton("Later", null)
                     .show();
         } catch (Exception ignored) {}
     }
@@ -590,13 +532,6 @@ public class HistoryManager {
      */
     public void clearHistory() {
         mPrefs.edit().remove(HISTORY_PREF_KEY).apply();
-    }
-
-    /**
-     * Obtiene el historial como cadena separada por comas.
-     */
-    public String getHistoryString() {
-        return mPrefs.getString(HISTORY_PREF_KEY, "");
     }
 
     // ====================================

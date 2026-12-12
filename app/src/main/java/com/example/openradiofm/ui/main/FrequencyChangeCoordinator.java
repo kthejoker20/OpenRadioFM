@@ -155,7 +155,6 @@ public final class FrequencyChangeCoordinator {
             mHost.beginRdsLogoTransitionAfterTune(mHost.getLastPs());
         }
         mHost.setLastFreqKhz(freq);
-        mHost.armCloudContribFreqSettleWindow();
         mHost.setLastStoredBand(mHost.getUiCurrentBand());
         mHost.clearCachedLogoUrl();
         mHost.setCurrentPi(null);

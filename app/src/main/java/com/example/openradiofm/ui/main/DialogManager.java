@@ -13,7 +13,6 @@ import android.view.LayoutInflater;
 import android.view.View;
 import android.view.Window;
 import android.view.WindowManager;
-import android.text.method.LinkMovementMethod;
 import android.graphics.drawable.ColorDrawable;
 import android.view.ViewGroup;
 import android.widget.ArrayAdapter;
@@ -21,15 +20,11 @@ import android.widget.EditText;
 import android.widget.GridView;
 import android.widget.ImageView;
 import android.widget.ListView;
-import android.widget.RadioButton;
 import android.widget.TextView;
 import android.widget.Toast;
-import android.util.LruCache;
-import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
 import java.io.File;
 
-import androidx.core.text.HtmlCompat;
 
 import com.example.openradiofm.R;
 import com.example.openradiofm.util.HiHackBootReminder;
@@ -185,7 +180,6 @@ public class DialogManager {
         }
     }
 
-    private final LruCache<String, Bitmap> mThumbCache = new LruCache<>(80);
 
     public void showLogoPickerDialog(final int slot, final int freq, final String stationName) {
         Dialog dialog = new Dialog(mActivity);
@@ -490,7 +484,6 @@ public class DialogManager {
         TextView tvSummaryNightMode = dialog.findViewById(R.id.tvSummaryNightMode);
         TextView tvSummaryNightLogos = dialog.findViewById(R.id.tvSummaryNightLogos);
         TextView tvSummaryStatusBar = dialog.findViewById(R.id.tvSummaryStatusBar);
-        TextView tvSummaryAutoHide = dialog.findViewById(R.id.tvSummaryAutoHide);
         TextView tvSummarySaveHistory = dialog.findViewById(R.id.tvSummarySaveHistory);
 
         // Night schedule views
@@ -505,51 +498,16 @@ public class DialogManager {
         androidx.appcompat.widget.SwitchCompat swNightLogos = dialog.findViewById(R.id.switchNightLogos);
         androidx.appcompat.widget.SwitchCompat swHistory = dialog.findViewById(R.id.switchSaveHistory);
         androidx.appcompat.widget.SwitchCompat swStatusBar = dialog.findViewById(R.id.swStatusBar);
-        androidx.appcompat.widget.SwitchCompat swAutoHide = dialog.findViewById(R.id.swAutoHideControls);
         androidx.appcompat.widget.SwitchCompat swPresetScrollLoop = dialog.findViewById(R.id.swPresetScrollLoop);
         TextView tvSummaryPresetScrollLoop = dialog.findViewById(R.id.tvSummaryPresetScrollLoop);
         View rowSignalMeterBars = dialog.findViewById(R.id.rowSignalMeterBars);
         androidx.appcompat.widget.SwitchCompat swSignalMeterBars = dialog.findViewById(R.id.swSignalMeterBars);
         TextView tvSummarySignalMeterBars = dialog.findViewById(R.id.tvSummarySignalMeterBars);
         androidx.appcompat.widget.SwitchCompat swHihackBootReminder = dialog.findViewById(R.id.switchHihackBootReminder);
-        // androidx.appcompat.widget.SwitchCompat swAm = dialog.findViewById(R.id.switchEnableAm); // Removed v21.3
 
         // V5.5 Universal: Conectividad y Modo Fuera de Línea (100% Local)
-        androidx.appcompat.widget.SwitchCompat swOfflineMode = dialog.findViewById(R.id.switchOfflineMode);
-        TextView tvSummaryOfflineMode = dialog.findViewById(R.id.tvSummaryOfflineMode);
-        View layoutOnlineOptions = dialog.findViewById(R.id.layoutOnlineOptions);
-        androidx.appcompat.widget.SwitchCompat swLogosOnline = dialog.findViewById(R.id.switchLogosOnline);
-        TextView tvSummaryLogosOnline = dialog.findViewById(R.id.tvSummaryLogosOnline);
-        View rowLogoProvider = dialog.findViewById(R.id.rowLogoProvider);
-        TextView tvCurrentLogoProvider = dialog.findViewById(R.id.tvCurrentLogoProvider);
-        TextView tvSupabaseStatus = dialog.findViewById(R.id.tvSupabaseStatus);
-        androidx.appcompat.widget.SwitchCompat swCloudContrib = dialog.findViewById(R.id.switchCloudContrib);
-        TextView tvSummaryCloudContrib = dialog.findViewById(R.id.tvSummaryCloudContrib);
 
         // Language Row
-        View rowLanguage = dialog.findViewById(R.id.rowLanguage);
-        TextView tvCurrentLanguage = dialog.findViewById(R.id.tvCurrentLanguage);
-        mActivity.updateCurrentLanguageText(tvCurrentLanguage);
-        if (rowLanguage != null) {
-            rowLanguage.setOnClickListener(v -> {
-                showNewLanguageSelector();
-                dialog.dismiss();
-            });
-        }
-
-        // Country Row (under language)
-        View rowCountry = dialog.findViewById(R.id.rowCountry);
-        TextView tvCurrentCountry = dialog.findViewById(R.id.tvCurrentCountry);
-        if (tvCurrentCountry != null) {
-            String cc = com.example.openradiofm.utils.CountryPrefs.getCountry(mActivity);
-            tvCurrentCountry.setText(mActivity.countryLabelForCode(cc));
-        }
-        if (rowCountry != null) {
-            rowCountry.setOnClickListener(v -> {
-                mActivity.showCountrySelectorDialog(false);
-                dialog.dismiss();
-            });
-        }
 
         // HiHack (Accessibility) status + shortcut
         if (rowA11yHijack != null && tvA11yHijackStatus != null) {
@@ -611,20 +569,6 @@ public class DialogManager {
             });
         }
 
-        if (swAutoHide != null) {
-            swAutoHide.setChecked(mActivity.mPrefs.getBoolean("pref_auto_hide_controls", false));
-            bindSwitchSummary(tvSummaryAutoHide, swAutoHide.isChecked());
-            swAutoHide.setOnCheckedChangeListener((bv, checked) -> {
-                mActivity.mPrefs.edit().putBoolean("pref_auto_hide_controls", checked).apply();
-                bindSwitchSummary(tvSummaryAutoHide, checked);
-                mActivity.showToast(checked ? mActivity.getString(R.string.auto_hide_enabled)
-                        : mActivity.getString(R.string.auto_hide_disabled));
-                // V18.6: Reiniciar el temporizador si se activa
-                if (checked) mActivity.resetAutoHideTimer();
-                else mActivity.showBottomControls();
-            });
-        }
-
         if (swPresetScrollLoop != null) {
             swPresetScrollLoop.setChecked(mActivity.mPrefs.getBoolean("pref_preset_scroll_loop", false));
             bindSwitchSummary(tvSummaryPresetScrollLoop, swPresetScrollLoop.isChecked());
@@ -638,7 +582,7 @@ public class DialogManager {
         }
 
         if (rowSignalMeterBars != null) {
-            rowSignalMeterBars.setVisibility(mActivity.mIsSimpleLayout ? View.GONE : View.VISIBLE);
+            rowSignalMeterBars.setVisibility(View.VISIBLE);
         }
         if (swSignalMeterBars != null) {
             swSignalMeterBars.setChecked(mActivity.mPrefs.getBoolean(SignalMeterCoordinator.PREF_USE_BARS, false));
@@ -782,139 +726,12 @@ public class DialogManager {
             });
         }
 
-        /*
-        if (swAm != null) {
-            swAm.setChecked(mActivity.mPrefs.getBoolean("pref_enable_am", true));
-            swAm.setOnCheckedChangeListener((bv, checked) -> {
-                mActivity.mPrefs.edit().putBoolean("pref_enable_am", checked).apply();
-                // Csaba: Si se desactiva AM estando en AM, saltar a FM para evitar cuelgues
-                if (!checked && (mActivity.mCurrentBand == 3 || mActivity.mCurrentBand == 4)) {
-                    if (mActivity.mEngine != null) {
-                        if (mActivity.mEngine.getEngineName().equals("MTK8259_8667")) {
-                            mActivity.mEngine.toggleRdsFeature(99);
-                        } else {
-                            mActivity.mEngine.bandCycle(); // Forzar salto fuera de AM
-                        }
-                    }
-                }
-            });
-        }
-        */
-
         if (swHistory != null) {
             swHistory.setChecked(mActivity.mPrefs.getBoolean("pref_save_history", true));
             bindSaveHistorySummary(tvSummarySaveHistory, swHistory.isChecked());
             swHistory.setOnCheckedChangeListener((bv, checked) -> {
                 mActivity.mPrefs.edit().putBoolean("pref_save_history", checked).apply();
                 bindSaveHistorySummary(tvSummarySaveHistory, checked);
-            });
-        }
-
-        // V5.5 Universal: Configuración de Modo Fuera de Línea (Offline) y Nube
-        if (swOfflineMode != null) {
-            boolean offlineMode = mActivity.mPrefs.getBoolean("pref_offline_mode", true);
-            swOfflineMode.setChecked(offlineMode);
-            if (tvSummaryOfflineMode != null) {
-                tvSummaryOfflineMode.setText(offlineMode ? R.string.offline_mode_active : R.string.offline_mode_inactive);
-            }
-            if (layoutOnlineOptions != null) {
-                layoutOnlineOptions.setVisibility(offlineMode ? View.GONE : View.VISIBLE);
-            }
-            swOfflineMode.setOnCheckedChangeListener((bv, checked) -> {
-                mActivity.mPrefs.edit().putBoolean("pref_offline_mode", checked).apply();
-                if (tvSummaryOfflineMode != null) {
-                    tvSummaryOfflineMode.setText(checked ? R.string.offline_mode_active : R.string.offline_mode_inactive);
-                }
-                if (layoutOnlineOptions != null) {
-                    layoutOnlineOptions.setVisibility(checked ? View.GONE : View.VISIBLE);
-                }
-                if (!checked) {
-                    // Al activar modo ONLINE con el switch, activar logos online
-                    mActivity.mPrefs.edit().putBoolean("pref_logos_online", true).apply();
-                    if (swLogosOnline != null) {
-                        swLogosOnline.setChecked(true);
-                    }
-                    if (tvSummaryLogosOnline != null) {
-                        bindSwitchSummary(tvSummaryLogosOnline, true);
-                    }
-                } else {
-                    if (mActivity.mOnlineStreamManager != null && (mActivity.mOnlineStreamManager.isPlaying() || mActivity.mOnlineStreamManager.isLoading())) {
-                        mActivity.mOnlineStreamManager.stopStream();
-                    }
-                }
-                mActivity.updateDataActivityUI();
-                mActivity.showToast(checked ? mActivity.getString(R.string.toast_offline_mode_on)
-                        : mActivity.getString(R.string.toast_offline_mode_off));
-
-                if (!checked && tvSupabaseStatus != null) {
-                    checkSupabaseStatus(dialog, tvSupabaseStatus);
-                }
-            });
-        }
-
-        if (swLogosOnline != null) {
-            swLogosOnline.setChecked(mActivity.mPrefs.getBoolean("pref_logos_online", true));
-            bindSwitchSummary(tvSummaryLogosOnline, swLogosOnline.isChecked());
-            swLogosOnline.setOnCheckedChangeListener((bv, checked) -> {
-                mActivity.mPrefs.edit().putBoolean("pref_logos_online", checked).apply();
-                bindSwitchSummary(tvSummaryLogosOnline, checked);
-                mActivity.updateDataActivityUI();
-                if (checked) {
-                    mActivity.showToast(mActivity.getString(R.string.toast_logos_online_on_1));
-                    mActivity.showToast(mActivity.getString(R.string.toast_logos_online_on_2));
-                } else {
-                    mActivity.showToast(mActivity.getString(R.string.toast_logos_online_off));
-                }
-            });
-        }
-
-        if (tvCurrentLogoProvider != null) {
-            int provider = mActivity.mPrefs.getInt("pref_logo_provider", 0);
-            if (provider == 1) {
-                tvCurrentLogoProvider.setText(R.string.provider_radiobrowser);
-            } else if (provider == 2) {
-                tvCurrentLogoProvider.setText(R.string.provider_both);
-            } else {
-                tvCurrentLogoProvider.setText(R.string.provider_supabase);
-            }
-        }
-        if (rowLogoProvider != null) {
-            rowLogoProvider.setOnClickListener(v -> {
-                showLogoProviderSelector();
-                dialog.dismiss();
-            });
-        }
-
-        if (tvSupabaseStatus != null) {
-            boolean offlineMode = mActivity.mPrefs.getBoolean("pref_offline_mode", true);
-            if (!offlineMode) {
-                checkSupabaseStatus(dialog, tvSupabaseStatus);
-            }
-        }
-
-        if (swCloudContrib != null) {
-            swCloudContrib.setChecked(mActivity.mPrefs.getBoolean("pref_cloud_contrib", true));
-            bindSwitchSummary(tvSummaryCloudContrib, swCloudContrib.isChecked());
-            swCloudContrib.setOnCheckedChangeListener((bv, checked) -> {
-                mActivity.mPrefs.edit().putBoolean("pref_cloud_contrib", checked).apply();
-                bindSwitchSummary(tvSummaryCloudContrib, checked);
-                mActivity.showToast(checked ? mActivity.getString(R.string.toast_contrib_on)
-                        : mActivity.getString(R.string.toast_contrib_off));
-            });
-        }
-
-
-        // Logo Mode Row (V18.5)
-        View rowLogoMode = dialog.findViewById(R.id.rowLogoMode);
-        TextView tvCurrentLogoMode = dialog.findViewById(R.id.tvCurrentLogoMode);
-        if (tvCurrentLogoMode != null) {
-            int logoMode = mActivity.mPrefs.getInt("pref_logo_mode", 0); // 0=Car, 1=Clock
-            tvCurrentLogoMode.setText(logoMode == 0 ? mActivity.getString(R.string.logo_mode_car) : mActivity.getString(R.string.logo_mode_clock));
-        }
-        if (rowLogoMode != null) {
-            rowLogoMode.setOnClickListener(v -> {
-                showLogoModeSelector();
-                dialog.dismiss();
             });
         }
 
@@ -1232,7 +1049,6 @@ public class DialogManager {
         showGridSelector(mActivity.getString(R.string.select_bg_mode), modes, currentBgIdx, w -> {
             mActivity.mPrefs.edit().putInt("pref_bg_mode", w).apply();
             mActivity.mLogoManager.loadCustomBackground();
-            mActivity.applyLogoModePreference();
             mActivity.mLogoManager.updateDynamicBackground(mActivity.mLastLogoUrl);
             if (w == 2) {
                 // Al elegir fondo dinámico, ofrecer el ajuste de encuadre (letterbox vs fill).
@@ -1273,67 +1089,6 @@ public class DialogManager {
                     which == 1 ? R.string.toast_dynamic_bg_fill_16_9 : R.string.toast_dynamic_bg_letterbox));
             if (onDone != null) onDone.run();
         });
-    }
-
-    public void showNewLanguageSelector() {
-        String[] languages = {
-                "Español (ES)", "English (EN)", "Français (FR)", "Deutsch (DE)",
-                "Português (PT)", "Italiano (IT)", "Русский (RU)", "Română (RO)",
-                "Українська (UK)", "Srpski (SR)", "中文 (ZH)", "日本語 (JA)", "Magyar (HU)"
-        };
-        String[] codes = { "es", "en", "fr", "de", "pt", "it", "ru", "ro", "uk", "sr", "zh", "ja", "hu" };
-        String currentLang = mActivity.mPrefs.getString("app_language", "es");
-        int currentIndex = 0;
-        for (int i = 0; i < codes.length; i++) {
-            if (codes[i].equals(currentLang)) {
-                currentIndex = i;
-                break;
-            }
-        }
-
-        showGridSelector(mActivity.getString(R.string.select_language), languages, currentIndex, w -> {
-            String selectedLang = codes[w];
-            String selectedLangName = languages[w];
-            mActivity.mPrefs.edit().putString("app_language", selectedLang).apply();
-            mActivity.showStyledToast(String.format(mActivity.getString(R.string.language_changed), selectedLangName));
-            mActivity.recreate();
-        });
-    }
-
-    /** Variante forzada (primer inicio): no se puede cancelar, y el callback decide qué hacer. */
-    public void showLanguageSelector(boolean forceChoose, java.util.function.Consumer<String> onLangSelected) {
-        String[] languages = {
-                "Español (ES)", "English (EN)", "Français (FR)", "Deutsch (DE)",
-                "Português (PT)", "Italiano (IT)", "Русский (RU)", "Română (RO)",
-                "Українська (UK)", "Srpski (SR)", "中文 (ZH)", "日本語 (JA)", "Magyar (HU)"
-        };
-        String[] codes = { "es", "en", "fr", "de", "pt", "it", "ru", "ro", "uk", "sr", "zh", "ja", "hu" };
-        String currentLang = mActivity.mPrefs.getString("app_language", "es");
-        int currentIndex = 0;
-        for (int i = 0; i < codes.length; i++) {
-            if (codes[i].equals(currentLang)) {
-                currentIndex = i;
-                break;
-            }
-        }
-        showGridSelector(mActivity.getString(R.string.select_language), languages, currentIndex, w -> {
-            int idx = Math.max(0, Math.min(w, codes.length - 1));
-            if (onLangSelected != null) onLangSelected.accept(codes[idx]);
-        }, forceChoose);
-    }
-
-    public void showCountrySelector(
-            boolean forceChoose,
-            String[] labels,
-            String[] codes,
-            int currentIndex,
-            java.util.function.Consumer<String> onSelectedCode
-    ) {
-        showGridSelector(mActivity.getString(R.string.select_country_title), labels, currentIndex, w -> {
-            int idx = Math.max(0, Math.min(w, codes.length - 1));
-            if (onSelectedCode != null) onSelectedCode.accept(codes[idx]);
-            mActivity.showStyledToast(String.format(mActivity.getString(R.string.country_saved), labels[idx]));
-        }, forceChoose);
     }
 
     private void showGridSelector(String title, String[] options, int currentIndex, java.util.function.Consumer<Integer> onSelect, boolean forceChoose) {
@@ -1471,93 +1226,6 @@ public class DialogManager {
         dialog.show();
     }
 
-    public void showConnectivityModeNoticeDialog(Runnable onDismiss) {
-        Dialog dialog = new Dialog(mActivity);
-        dialog.requestWindowFeature(Window.FEATURE_NO_TITLE);
-        dialog.setContentView(R.layout.dialog_connectivity_mode_notice);
-
-        Window window = dialog.getWindow();
-        if (window != null) {
-            window.setBackgroundDrawable(new android.graphics.drawable.ColorDrawable(Color.TRANSPARENT));
-            window.setDimAmount(0.7f);
-        }
-
-        View cardOffline = dialog.findViewById(R.id.cardOfflineMode);
-        RadioButton rbOffline = dialog.findViewById(R.id.rbOfflineMode);
-        View cardOnline = dialog.findViewById(R.id.cardOnlineMode);
-        RadioButton rbOnline = dialog.findViewById(R.id.rbOnlineMode);
-        View btnConfirm = dialog.findViewById(R.id.btnConfirmMode);
-
-        boolean currentOffline = mActivity.mPrefs.getBoolean("pref_offline_mode", true);
-        final boolean[] selectedOffline = new boolean[] { currentOffline };
-
-        Runnable updateSelectionVisuals = () -> {
-            boolean isOffline = selectedOffline[0];
-            if (rbOffline != null) rbOffline.setChecked(isOffline);
-            if (rbOnline != null) rbOnline.setChecked(!isOffline);
-            if (cardOffline != null) {
-                cardOffline.setBackgroundResource(isOffline
-                        ? R.drawable.bg_connectivity_card_selected
-                        : R.drawable.bg_connectivity_card_unselected);
-            }
-            if (cardOnline != null) {
-                cardOnline.setBackgroundResource(!isOffline
-                        ? R.drawable.bg_connectivity_card_selected
-                        : R.drawable.bg_connectivity_card_unselected);
-            }
-        };
-
-        updateSelectionVisuals.run();
-
-        if (cardOffline != null) {
-            cardOffline.setOnClickListener(v -> {
-                selectedOffline[0] = true;
-                updateSelectionVisuals.run();
-            });
-        }
-        if (cardOnline != null) {
-            cardOnline.setOnClickListener(v -> {
-                selectedOffline[0] = false;
-                updateSelectionVisuals.run();
-            });
-        }
-
-        if (btnConfirm != null) {
-            btnConfirm.setOnClickListener(v -> {
-                boolean chosenOffline = selectedOffline[0];
-                mActivity.mPrefs.edit()
-                        .putBoolean("pref_offline_mode", chosenOffline)
-                        .putBoolean("pref_connectivity_mode_notice_shown", true)
-                        .apply();
-
-                if (!chosenOffline) {
-                    mActivity.mPrefs.edit().putBoolean("pref_logos_online", true).apply();
-                } else {
-                    if (mActivity.mOnlineStreamManager != null && (mActivity.mOnlineStreamManager.isPlaying() || mActivity.mOnlineStreamManager.isLoading())) {
-                        mActivity.mOnlineStreamManager.stopStream();
-                    }
-                }
-
-                mActivity.updateDataActivityUI();
-                mActivity.showToast(chosenOffline
-                        ? mActivity.getString(R.string.toast_offline_mode_on)
-                        : mActivity.getString(R.string.toast_offline_mode_off));
-
-                dialog.dismiss();
-                if (onDismiss != null) onDismiss.run();
-            });
-        }
-
-        dialog.setCancelable(false);
-        dialog.setCanceledOnTouchOutside(false);
-
-        try {
-            mActivity.applyRecursiveFont(dialog.getWindow().getDecorView(), mActivity.getSystemTypeface());
-        } catch (Exception ignored) {}
-
-        dialog.show();
-    }
-
     public void showAcknowledgementsDialog() {
         Dialog dialog = new Dialog(mActivity);
         dialog.requestWindowFeature(Window.FEATURE_NO_TITLE);
@@ -1603,11 +1271,6 @@ public class DialogManager {
         dialog.show();
     }
 
-    private void applyHtmlLink(TextView textView, String html) {
-        textView.setText(HtmlCompat.fromHtml(html, HtmlCompat.FROM_HTML_MODE_LEGACY));
-        textView.setMovementMethod(LinkMovementMethod.getInstance());
-    }
-
     public void showEngineSelector() {
         String[] options = {
                 mActivity.getString(R.string.engine_auto),
@@ -1629,46 +1292,6 @@ public class DialogManager {
         });
     }
 
-    private void checkSupabaseStatus(android.app.Dialog dialog, TextView tvSupabaseStatus) {
-        if (tvSupabaseStatus == null || mActivity.mRepository == null || mActivity.mRepository.getSupabaseSource() == null) return;
-        tvSupabaseStatus.setVisibility(View.VISIBLE);
-        tvSupabaseStatus.setText(mActivity.getString(R.string.supabase_status_connecting));
-        tvSupabaseStatus.setTextColor(Color.parseColor("#888888"));
-
-        mActivity.mRepository.getSupabaseSource().checkConnection(connected -> {
-            mActivity.runOnUiThread(() -> {
-                if (dialog.isShowing()) {
-                    if (Boolean.TRUE.equals(connected)) {
-                        tvSupabaseStatus.setText("• " + mActivity.getString(R.string.supabase_status_online));
-                        tvSupabaseStatus.setTextColor(Color.parseColor("#44FF44"));
-                    } else {
-                        tvSupabaseStatus.setText("• " + mActivity.getString(R.string.supabase_status_offline));
-                        tvSupabaseStatus.setTextColor(Color.parseColor("#FF4444"));
-                    }
-                }
-            });
-        });
-    }
-
-    public void showLogoModeSelector() {
-        String[] options = {
-                mActivity.getString(R.string.logo_mode_car),
-                mActivity.getString(R.string.logo_mode_clock)
-        };
-        int currentIdx = mActivity.mPrefs.getInt("pref_logo_mode", 0);
-
-        showGridSelector(mActivity.getString(R.string.logo_mode_label), options, currentIdx, which -> {
-            mActivity.mPrefs.edit().putInt("pref_logo_mode", which).apply();
-            mActivity.showToast(mActivity.getString(R.string.toast_logo_mode, options[which]));
-            
-            // V18.5: Aplicar cambio inmediatamente
-            mActivity.applyLogoModePreference();
-            
-            // Reabrir ajustes
-            showPremiumSettingsDialog();
-        });
-    }
-
     public void showLayout2SideSelector() {
         String[] options = {
                 mActivity.getString(R.string.layout2_side_presets_left),
@@ -1682,22 +1305,6 @@ public class DialogManager {
             try { mActivity.applyLayout2SidePreference(); } catch (Exception ignored) {}
             // Recreate para relayout estable de chains/guidelines en V2.
             mActivity.recreate();
-        });
-    }
-
-    public void showLogoProviderSelector() {
-        String[] options = {
-                mActivity.getString(R.string.provider_supabase),
-                mActivity.getString(R.string.provider_radiobrowser),
-                mActivity.getString(R.string.provider_both)
-        };
-        int currentIdx = mActivity.mPrefs.getInt("pref_logo_provider", 0);
-
-        showGridSelector(mActivity.getString(R.string.logo_provider), options, currentIdx, which -> {
-            mActivity.mPrefs.edit().putInt("pref_logo_provider", which).apply();
-            mActivity.showToast(mActivity.getString(R.string.toast_logo_provider, options[which]));
-            // Reabrir ajustes para ver el cambio (opcional)
-            showPremiumSettingsDialog();
         });
     }
 
@@ -1942,7 +1549,6 @@ public class DialogManager {
         mActivity.applyRecursiveFont(dialog.getWindow().getDecorView(), mActivity.getSystemTypeface());
         dialog.show();
     }
-
 
     public void showCreditsDialog() {
         android.app.Dialog dialog = new android.app.Dialog(mActivity);

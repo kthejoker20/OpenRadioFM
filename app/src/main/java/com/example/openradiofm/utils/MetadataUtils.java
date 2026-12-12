@@ -12,7 +12,6 @@ import java.util.regex.Pattern;
 public class MetadataUtils {
 
     private static final Pattern ICY_TITLE_PATTERN = Pattern.compile("StreamTitle='(.*?)';");
-    private static final Pattern RDS_GARBAGE_PATTERN = Pattern.compile("[\\x00-\\x1F\\x7F-\\x9F]"); // Caracteres de
                                                                                                     // control no
                                                                                                     // imprimibles
 
@@ -65,15 +64,4 @@ public class MetadataUtils {
         return cleaned;
     }
 
-    /**
-     * Intenta separar Artista y Canción si el texto sigue el formato "Artista -
-     * Cancion".
-     * Útil si quisiéramos mostrarlos en dos líneas diferentes.
-     */
-    public static String[] splitArtistTitle(String text) {
-        if (text == null || !text.contains(" - ")) {
-            return new String[] { text, "" };
-        }
-        return text.split(" - ", 2);
-    }
 }

@@ -25,13 +25,11 @@ import android.graphics.Color;
 import android.graphics.drawable.Drawable;
 import android.animation.ObjectAnimator;
 import android.view.animation.AccelerateDecelerateInterpolator;
-import android.view.GestureDetector;
 import android.view.MotionEvent;
 import android.graphics.Bitmap;
 import android.Manifest;
 import android.content.pm.PackageManager;
 import android.provider.Settings;
-
 
 import androidx.recyclerview.widget.RecyclerView;
 import androidx.recyclerview.widget.LinearLayoutManager;
@@ -76,18 +74,10 @@ import java.util.concurrent.ExecutorService;
  */
 public class MainActivity extends AppCompatActivity implements RadioUiHost {
 
-    // V4.0: Language Context Wrapper (CORRECTED)
+    // Personal build: English only, whatever language the stereo itself is set to.
     @Override
     protected void attachBaseContext(Context newBase) {
-        String lang = "es"; // Default
-        try {
-            // Use "RadioPresets" to match onCreate
-            android.content.SharedPreferences prefs = newBase.getSharedPreferences("RadioPresets",
-                    Context.MODE_PRIVATE);
-            lang = prefs.getString("app_language", "es");
-        } catch (Exception e) {
-        }
-        super.attachBaseContext(MyContextWrapper.wrap(newBase, lang));
+        super.attachBaseContext(MyContextWrapper.wrap(newBase, "en"));
     }
 
     static final String TAG = "OpenRadioFm";
@@ -200,21 +190,9 @@ public class MainActivity extends AppCompatActivity implements RadioUiHost {
     LogoManager mLogoManager;
     RadioServiceController mServiceController;
     RDSManager mRdsManager;
-    StandardLayoutManager mStandardLayoutManager;
-    SimpleLayoutManager mSimpleLayoutManager;
     ControlPanelManager mControlPanelManager;
 
-    boolean mIsSimpleLayout = false;
-    boolean mIsV3 = false;
-
-    /** Layout horizontal V3 real (no Simple). Usar en logo/skins para no mezclar flags sueltos. */
-    public boolean isV3LayoutActive() {
-        return mIsV3 && !mIsSimpleLayout;
-    }
     boolean mIsMinimal = false; // V19.2
-    boolean mControlsHidden = false;
-    android.os.Handler mAutoHideHandler;
-    Runnable mAutoHideRunnable;
 
     // V21.0: UI Controllers Refactor
     BaseLayoutController mUiController;
@@ -295,17 +273,12 @@ public class MainActivity extends AppCompatActivity implements RadioUiHost {
     // N├║meros de presets (1..18) para el indicador de favorito
     public static final String PREF_PRESET_NUMBERS_STYLE = "pref_preset_numbers_style"; // 0=default(drawable), 1=tabler(assets svg)
 
-    // V18.5: Reloj Digital
-    android.os.Handler mClockHandler;
-    Runnable mClockRunnable;
-
     // V5.5: Managers de Audio y Dispositivo
     PlaybackManager mPlaybackManager;
     DeviceManager mDeviceManager;
     HardwareManager mHardwareManager;
     WidgetBroadcastManager mWidgetBroadcastManager; // V23.0: Desacoplamiento de widgets OEM
     RadioSessionController mSessionController;
-
 
     // V11: RDS PI Database Identification
     private com.example.openradiofm.data.source.RdsDatabase mRdsDb;
@@ -336,9 +309,6 @@ public class MainActivity extends AppCompatActivity implements RadioUiHost {
     /** Evita arrastre de RDS/logo de la emisora anterior tras un cambio de frecuencia (QS6/NWD). */
     static final long RDS_TRANSITION_GUARD_MS = 1200L;
     final RdsLogoTransitionState mRdsLogoTransition = new RdsLogoTransitionState();
-    /** Margen tras cambiar de frecuencia antes de contribuir metadatos a la nube. */
-    static final long CLOUD_CONTRIB_FREQ_SETTLE_MS = 1750L;
-    long mCloudContribAllowedAfterMs = 0L;
     /**
      * Se incrementa en {@link #onDestroy()} cuando la activity termina ({@code isFinishing()}), para que
      * tareas en {@link com.example.openradiofm.util.AppIoExecutor} ligadas a esta instancia aborten cooperativamente.
@@ -349,7 +319,6 @@ public class MainActivity extends AppCompatActivity implements RadioUiHost {
         return mUiWorkGeneration.get();
     }
 
-    com.example.openradiofm.data.source.SupabaseSyncManager mSupabaseSyncManager;
     com.example.openradiofm.ui.main.OnlineStreamManager mOnlineStreamManager;
 
     @Override
@@ -370,7 +339,6 @@ public class MainActivity extends AppCompatActivity implements RadioUiHost {
     SignalMeterCoordinator mSignalMeterCoordinator;
     ImageView ivAfIcon, ivTaIcon, ivTpIcon; // RDS Status Icons
     android.widget.FrameLayout ivDataActivity; // V16.2: Cloud Data indicator (Wrapper)
-    int mActiveDataOps = 0; // V16.2: Concurrent Supabase Operations (StreamingUiCoordinator)
     DataActivityIndicatorManager mDataActivityIndicatorManager;
     long mLastInternetCheckTime = 0;
     boolean mLastInternetCache = false;
@@ -393,34 +361,11 @@ public class MainActivity extends AppCompatActivity implements RadioUiHost {
 
     boolean mMuteState = false;
 
-    // V5.0: Signal Quality Logic
-    public enum SignalQuality {
-        EXCELLENT("Excellent", "#00FF00", 4),
-        GOOD("Good", "#ADFF2F", 3),
-        FAIR("Fair", "#FFFF00", 2),
-        POOR("Poor", "#FF4500", 1),
-        NO_SIGNAL("No Signal", "#FF0000", 0);
-
-        public final String label;
-        public final String color;
-        public final int bars;
-
-        SignalQuality(String label, String color, int bars) {
-            this.label = label;
-            this.color = color;
-            this.bars = bars;
-        }
-    }
-
-    private SignalQuality mCurrentQuality = SignalQuality.NO_SIGNAL;
-
     /** Men├║ ingenier├¡a QS6 / NWD (pulsaci├│n larga en GPS). */
     QS6EngineeringDialog mQs6EngineeringDialog = null;
 
     int mCurrentBand = 0;
     boolean mIsRecreating = false; // V20.3: Flag to distinguish between Cold Start and Layout Switch
-
-    
 
     /**
      * Nombre estable cacheado por frecuencia (prioridad: CUSTOM_ > RDS_) para pintura r├ípida en QS6.
@@ -438,7 +383,7 @@ public class MainActivity extends AppCompatActivity implements RadioUiHost {
             if (rds != null) {
                 rds = rds.trim();
                 if (!rds.isEmpty()
-                        && !com.example.openradiofm.data.source.SupabaseLogoSource.isGarbageZeroPs(rds)) {
+                        && !com.example.openradiofm.data.source.RdsText.isGarbageZeroPs(rds)) {
                     return rds;
                 }
             }
@@ -506,8 +451,6 @@ public class MainActivity extends AppCompatActivity implements RadioUiHost {
         String name = getStableCachedNameForFrequency(freqKhz);
         return name != null && !name.trim().isEmpty();
     }
-
-
 
     // V18.6: StationAdapter and ScannedStation moved to separate files
 
@@ -655,7 +598,7 @@ public class MainActivity extends AppCompatActivity implements RadioUiHost {
                     openDoc.addCategory(Intent.CATEGORY_OPENABLE);
                     startActivityForResult(openDoc, REQUEST_CODE_PICK_PRESET_LOGO);
                 } catch (Exception e3) {
-                    showToast("No se encontró explorador de archivos");
+                    showToast("No file browser found");
                 }
             }
         }
@@ -769,7 +712,7 @@ public class MainActivity extends AppCompatActivity implements RadioUiHost {
             }
 
             mPresetManager.savePreset(mCurrentBand, index, current, currentRds);
-            showToast("P" + (index + 1) + " guardado");
+            showToast("P" + (index + 1) + " saved");
         }
     }
 
@@ -872,13 +815,6 @@ public class MainActivity extends AppCompatActivity implements RadioUiHost {
 
     // V5.0: Callbacks unificados del RadioEngine (MainActivity implementa
     // RadioEngineCallback)
-    
-
-    
-
-    
-
-    
 
     /**
      * Icono cloud: delega en {@link #updateDataActivityUI()} (p. ej. tras di├ílogos de tema).
@@ -908,14 +844,6 @@ public class MainActivity extends AppCompatActivity implements RadioUiHost {
     }
 
     // Blink / alpha / tint del cloud movidos a DataActivityIndicatorManager
-
-    /** @see StreamingUiCoordinator#isInternetReachable(MainActivity) */
-    public boolean isInternetAvailable() {
-        return StreamingUiCoordinator.isInternetReachable(this);
-    }
-
-
-    
 
     /**
      * Opci├│n A: "tick" visual (flash/fade) cuando se engancha RDS lock.
@@ -957,26 +885,6 @@ public class MainActivity extends AppCompatActivity implements RadioUiHost {
                 .start();
     }
 
-
-    
-
-
-
-
-    
-
-    
-
-    
-
-    
-
-    
-
-    
-
-    
-
     // V8.5: Credits Easter Egg Variables (Restored)
     private int mCreditsClickCount = 0;
     private long mCreditsStartTime = 0;
@@ -984,7 +892,6 @@ public class MainActivity extends AppCompatActivity implements RadioUiHost {
     private void sendMcuKey(int key) {
         if (mHardwareManager != null) mHardwareManager.sendMcuKey(key);
     }
-
 
     final RadioServiceController.ServiceListener mServiceListener = new RadioServiceController.ServiceListener() {
         @Override
@@ -1005,19 +912,6 @@ public class MainActivity extends AppCompatActivity implements RadioUiHost {
                 }
 
                 if (mRepository != null) {
-                    mRepository.setDataActivityListener(active -> {
-                        MainActivity.this.runOnUiThread(() -> {
-                            // V16.3: El cambio de contador debe ser en el UI thread para evitar desincronizaci├│n
-                            if (active) mActiveDataOps++;
-                            else if (mActiveDataOps > 0) mActiveDataOps--;
-                            
-                            updateDataActivityUI();
-                        });
-                    });
-                    mRepository.setCloudContributionGuard(() -> {
-                        if (mEngine != null && mEngine.isScanning()) return false;
-                        return android.os.SystemClock.elapsedRealtime() >= mCloudContribAllowedAfterMs;
-                    });
                 }
 
                 // Database RDS PI
@@ -1030,7 +924,7 @@ public class MainActivity extends AppCompatActivity implements RadioUiHost {
                     StationPack.apply(MainActivity.this, mRepository, mPrefs); // personal build: fixed FM1 presets + logos
                     mPresetManager = new PresetManager(MainActivity.this, mRepository, mPrefs, PRESETS_COUNT);
                     View root = findViewById(android.R.id.content);
-                    mPresetManager.bindViews(root, isV3LayoutActive());
+                    mPresetManager.bindViews(root);
                     InfinitePresetScrollHelper.attachIfNeeded(MainActivity.this);
                     // MT8163 (y en general cold start): evitar cargar todo el estado de presets/logos
                     // en el mismo tick en el que se infla el layout (reduce jank: "Skipped frames").
@@ -1349,7 +1243,6 @@ public class MainActivity extends AppCompatActivity implements RadioUiHost {
     protected void onSaveInstanceState(android.os.Bundle outState) {
         super.onSaveInstanceState(outState);
         outState.putInt("mLastFreq", mLastFreq);
-        outState.putBoolean("mIsV3", mIsV3);
         Log.d(TAG, "State Saved: Freq=" + mLastFreq);
     }
 
@@ -1359,27 +1252,6 @@ public class MainActivity extends AppCompatActivity implements RadioUiHost {
         super.onCreate(savedInstanceState);
         CoverNet.install(this); // personal build: covers download IPv4 first with longer waits
         MainActivityBootstrap.runAfterSuper(this, savedInstanceState);
-    }
-
-    /**
-     * Antes de {@link #recreate()} al ciclar V2/V3/Simple: invalida trabajo asíncrono de logo/station-info
-     * y libera Glide en la jerarquía actual para no arrastrar bitmaps ni peticiones al siguiente layout.
-     */
-    private void prepareForLayoutModeRecreate() {
-        try {
-            mRdsLogoTransition.logoUiGeneration.incrementAndGet();
-        } catch (Exception ignored) {}
-        try {
-            int s = mStationInfoSeq.incrementAndGet();
-            mLastStationInfoRequestedSeq = s;
-        } catch (Exception ignored) {}
-        if (mLogoManager != null) {
-            try {
-                mLogoManager.release();
-            } catch (Exception e) {
-                Log.w(TAG, "prepareForLayoutModeRecreate: LogoManager.release", e);
-            }
-        }
     }
 
     /**
@@ -1394,125 +1266,6 @@ public class MainActivity extends AppCompatActivity implements RadioUiHost {
             mLastRefreshBand = -1;
             refreshRadioStatus();
         }, 200L);
-    }
-
-    private static final String PREF_ONBOARDING_DONE = "pref_onboarding_lang_country_done";
-    private static final String PREF_ONBOARDING_LANG_DONE = "pref_onboarding_lang_done";
-    private static final String PREF_ONBOARDING_COUNTRY_DONE = "pref_onboarding_country_done";
-
-    void ensureFirstRunLanguageAndCountry() {
-        try {
-            if (mPrefs == null) return;
-            if (mPrefs.getBoolean(PREF_ONBOARDING_DONE, false)) return;
-
-            boolean langDone = mPrefs.getBoolean(PREF_ONBOARDING_LANG_DONE, false);
-            boolean countryDone = mPrefs.getBoolean(PREF_ONBOARDING_COUNTRY_DONE, false)
-                    || com.example.openradiofm.utils.CountryPrefs.isCountrySet(this);
-
-            // Paso 1: Idioma (forzado) si no se ha completado aún.
-            if (!langDone) {
-                DialogManager dm = (mDialogManager != null) ? mDialogManager : new DialogManager(this);
-                dm.showLanguageSelector(true, selectedLang -> {
-                    try {
-                        if (selectedLang == null || selectedLang.trim().isEmpty()) return;
-                        mPrefs.edit().putString("app_language", selectedLang.trim()).putBoolean(PREF_ONBOARDING_LANG_DONE, true).apply();
-                        recreate(); // reaplicar contexto/strings
-                    } catch (Exception ignored) {}
-                });
-                return;
-            }
-
-            // Paso 2: País (forzado) si no se ha completado aún.
-            if (!countryDone) {
-                showCountrySelectorDialog(true);
-                return;
-            }
-
-            mPrefs.edit().putBoolean(PREF_ONBOARDING_COUNTRY_DONE, true).putBoolean(PREF_ONBOARDING_DONE, true).apply();
-            ensureConnectivityModeNotice();
-        } catch (Exception ignored) {}
-    }
-
-    public void ensureConnectivityModeNotice() {
-        try {
-            if (mPrefs == null) return;
-            if (mPrefs.getBoolean("pref_connectivity_mode_notice_shown", false)) return;
-            // Si el onboarding de idioma o país aún no se ha completado, esperar a que finalice
-            if (!mPrefs.getBoolean(PREF_ONBOARDING_DONE, false)) return;
-
-            DialogManager dm = (mDialogManager != null) ? mDialogManager : new DialogManager(this);
-            dm.showConnectivityModeNoticeDialog(null);
-        } catch (Exception ignored) {}
-    }
-
-    /** Si {@code forceChoose} es true, el diálogo no se puede cancelar. */
-    public void showCountrySelectorDialog(boolean forceChoose) {
-        try {
-            final String[] codes = new String[] { "ES", "RU", "IT", "GR", "RO", "HU", "PT", "DE", "PL", "SI", "OT" };
-            final String[] labels = new String[] {
-                    getString(R.string.country_es),
-                    getString(R.string.country_ru),
-                    getString(R.string.country_it),
-                    getString(R.string.country_gr),
-                    getString(R.string.country_ro),
-                    getString(R.string.country_hu),
-                    getString(R.string.country_pt),
-                    getString(R.string.country_de),
-                    getString(R.string.country_pl),
-                    getString(R.string.country_si),
-                    getString(R.string.country_other)
-            };
-
-            String current = com.example.openradiofm.utils.CountryPrefs.getCountry(this);
-            int checked = 0;
-            for (int i = 0; i < codes.length; i++) {
-                if (codes[i].equalsIgnoreCase(current)) { checked = i; break; }
-            }
-            final int[] selected = new int[] { checked };
-
-            // Usar el mismo estilo “grid selector” que el resto de menús (idioma/tema/fuentes)
-            DialogManager dm = (mDialogManager != null) ? mDialogManager : new DialogManager(this);
-            dm.showCountrySelector(forceChoose, labels, codes, checked, selectedCode -> {
-                try {
-                    com.example.openradiofm.utils.CountryPrefs.setCountry(this, selectedCode);
-                    if (mPrefs != null) {
-                        boolean langDone = mPrefs.getBoolean(PREF_ONBOARDING_LANG_DONE, false);
-                        mPrefs.edit()
-                                .putBoolean(PREF_ONBOARDING_COUNTRY_DONE, true)
-                                .putBoolean(PREF_ONBOARDING_DONE, langDone)
-                                .apply();
-                        if (langDone) {
-                            ensureConnectivityModeNotice();
-                        }
-                    }
-                } catch (Exception ignored) {}
-            });
-
-            // Si es parte del onboarding, marcarlo como completado (se guarda al seleccionar).
-            if (forceChoose && mPrefs != null) {
-                // Se marca definitivamente cuando ya haya un país configurado.
-                // Esto evita dar por completado el paso si el usuario no selecciona nada.
-                // (El selector forzado no tiene cancelar).
-            }
-        } catch (Exception ignored) {}
-    }
-
-    public String countryLabelForCode(String countryCode) {
-        String cc = (countryCode == null) ? "" : countryCode.trim().toUpperCase();
-        switch (cc) {
-            case "RU": return getString(R.string.country_ru);
-            case "IT": return getString(R.string.country_it);
-            case "GR": return getString(R.string.country_gr);
-            case "RO": return getString(R.string.country_ro);
-            case "HU": return getString(R.string.country_hu);
-            case "PT": return getString(R.string.country_pt);
-            case "DE": return getString(R.string.country_de);
-            case "PL": return getString(R.string.country_pl);
-            case "SI": return getString(R.string.country_si);
-            case "OT": return getString(R.string.country_other);
-            case "ES":
-            default: return getString(R.string.country_es);
-        }
     }
 
     /**
@@ -1617,7 +1370,7 @@ public class MainActivity extends AppCompatActivity implements RadioUiHost {
      * - true: presets a la derecha (espejo)
      */
     public void applyLayout2SidePreference() {
-        if (mIsSimpleLayout || isV3LayoutActive() || mPrefs == null) return;
+        if (mPrefs == null) return;
         View root = findViewById(R.id.rootLayout);
         if (!(root instanceof androidx.constraintlayout.widget.ConstraintLayout)) return;
         androidx.constraintlayout.widget.ConstraintLayout cl = (androidx.constraintlayout.widget.ConstraintLayout) root;
@@ -1856,7 +1609,7 @@ public class MainActivity extends AppCompatActivity implements RadioUiHost {
         }
 
         // También en el logo principal, por si tvRdsName está vacío
-        if (mUiMediator.ivMainLogo != null && !mIsSimpleLayout) {
+        if (mUiMediator.ivMainLogo != null) {
             // Click normal: Cambiar Color (Ciclar Skin)
             mUiMediator.ivMainLogo.setOnClickListener(v -> {
                 com.example.openradiofm.ui.theme.ThemeManager.Skin next = mThemeManager.cycleSkin();
@@ -1871,35 +1624,6 @@ public class MainActivity extends AppCompatActivity implements RadioUiHost {
             });
         }
 
-        // V18.6: Reloj Digital también permite ciclar skin
-        
-        if (mUiMediator.tvDigitalClock != null) {
-            mUiMediator.tvDigitalClock.setOnClickListener(v -> {
-                com.example.openradiofm.ui.theme.ThemeManager.Skin next = mThemeManager.cycleSkin();
-                applySkin(next);
-                showToast(getString(R.string.toast_skin_colon, next.displayName));
-            });
-            // Long click: Modo Noche (toggle)
-            mUiMediator.tvDigitalClock.setOnLongClickListener(v -> {
-                cycleClassicNightDay();
-                return true;
-            });
-        }
-
-        // V3: Logo coche (slot superior derecho) = mismos gestos que el reloj: tap cicla skin, largo = modo noche
-        if (mIsV3) {
-            if (mUiMediator.ivCarLogo != null) {
-                mUiMediator.ivCarLogo.setOnClickListener(v -> {
-                    com.example.openradiofm.ui.theme.ThemeManager.Skin next = mThemeManager.cycleSkin();
-                    applySkin(next);
-                    showToast(getString(R.string.toast_skin_colon, next.displayName));
-                });
-                mUiMediator.ivCarLogo.setOnLongClickListener(v -> {
-                    cycleClassicNightDay();
-                    return true;
-                });
-            }
-        }
     }
 
     /**
@@ -1932,7 +1656,6 @@ public class MainActivity extends AppCompatActivity implements RadioUiHost {
             }
         } catch (Exception ignored) {}
     }
-
 
     /**
      * V12.0: Detecta si es una plataforma NWD (QS6 G5).
@@ -2338,32 +2061,10 @@ public class MainActivity extends AppCompatActivity implements RadioUiHost {
         }
     }
 
-    private void updateStatusIndicator(TextView tv, boolean active) {
-        if (tv == null)
-            return;
-        if (active) {
-            tv.setTextColor(Color.parseColor("#FF8C00")); // Orange for Active
-            tv.setAlpha(1.0f);
-        } else {
-            tv.setTextColor(Color.parseColor("#FFFFFF"));
-            tv.setAlpha(0.3f);
-        }
-    }
-
     /**
      * V5.0: Updates PTY Label and Icon based on RDS data.
      * V4.5.1: Shows localized category name instead of raw PTY number.
      */
-
-    private String getBandLabel(int bandCode) {
-        if (bandCode == 0)
-            return "FM 1";
-        if (bandCode == 1)
-            return "FM 2";
-        if (bandCode == 2)
-            return "FM 3";
-        return "B" + bandCode;
-    }
 
     // V4: Custom Toasts
     public void showStyledToast(String msg) {
@@ -2398,15 +2099,6 @@ public class MainActivity extends AppCompatActivity implements RadioUiHost {
             try {
                 recreate();
             } catch (Exception ignored) {}
-        }
-    }
-
-    private void launchExternalApp(String packageName) {
-        Intent intent = getPackageManager().getLaunchIntentForPackage(packageName);
-        if (intent != null) {
-            startActivity(intent);
-        } else {
-            showToast(getString(R.string.toast_app_not_installed, packageName));
         }
     }
 
@@ -2447,7 +2139,6 @@ public class MainActivity extends AppCompatActivity implements RadioUiHost {
         setTextIfChanged(tvFrequency, freqStr); // personal build: always the number, never the station name
     }
 
-
     /**
      * V16.2: Delegado a ThemeManager.applySkin().
      * Conservamos el wrapper público para compatibilidad con DialogManager y NightModeManager.
@@ -2466,23 +2157,9 @@ public class MainActivity extends AppCompatActivity implements RadioUiHost {
         boolean isClear = (skin == com.example.openradiofm.ui.theme.ThemeManager.Skin.CLEAR);
         boolean isDay = (skin == com.example.openradiofm.ui.theme.ThemeManager.Skin.DAY_MODE);
 
-        // Layout V3: nunca mostrar el logo pequeño (evita que reaparezca tras cambios de layout/zapping).
-        try {
-            if (isV3LayoutActive()) {
-                android.view.View v = findViewById(R.id.ivMainLogo);
-                if (v instanceof android.widget.ImageView) {
-                    android.widget.ImageView iv = (android.widget.ImageView) v;
-                    setVisibilityIfChanged(iv, android.view.View.GONE);
-                    iv.setImageDrawable(null);
-                }
-            }
-        } catch (Exception ignored) {}
-
         // Controllers: textos base (ellos mismos consultan activeSkin para DAY/CLEAR).
         if (mUiController != null) {
             mUiController.applySkin(isNight);
-        } else if (mIsSimpleLayout && mSimpleLayoutManager != null) {
-            mSimpleLayoutManager.applyColors(isNight);
         }
 
         // Night mode (azul)
@@ -2511,19 +2188,6 @@ public class MainActivity extends AppCompatActivity implements RadioUiHost {
 
         // Cloud al final (idle/streaming/noche/día/clear).
         updateDataActivityUI();
-
-        // Reloj: reaplicar siempre aquí para que no se quede “pegado” tras cambios de layout/skin.
-        try {
-            if (mUiMediator.tvDigitalClock != null) {
-                if (isNight) {
-                    mUiMediator.tvDigitalClock.setTextColor(getResources().getColor(R.color.night_blue_primary, null));
-                } else if (isDay || isClear) {
-                    mUiMediator.tvDigitalClock.setTextColor(android.graphics.Color.BLACK);
-                } else {
-                    mUiMediator.tvDigitalClock.setTextColor(android.graphics.Color.WHITE);
-                }
-            }
-        } catch (Exception ignored) {}
 
         try {
             if (mSignalMeterCoordinator != null) {
@@ -2631,61 +2295,6 @@ public class MainActivity extends AppCompatActivity implements RadioUiHost {
         if (mHistoryManager != null) mHistoryManager.loadFavoritesFromFile();
     }
 
-    /**
-     * V4.0: Actualiza el texto del idioma actual en el menú Premium
-     */
-    public void updateCurrentLanguageText(TextView tvCurrentLanguage) {
-        if (tvCurrentLanguage == null)
-            return;
-
-        String currentLang = mPrefs.getString("app_language", "es");
-        String langName;
-
-        switch (currentLang) {
-            case "en":
-                langName = getString(R.string.language_english);
-                break;
-            case "ru":
-                langName = getString(R.string.language_russian);
-                break;
-            case "ro":
-                langName = getString(R.string.language_romanian);
-                break;
-            case "uk":
-                langName = getString(R.string.language_ukrainian);
-                break;
-            case "sr":
-                langName = getString(R.string.language_serbian);
-                break;
-            case "fr":
-                langName = getString(R.string.language_french);
-                break;
-            case "de":
-                langName = getString(R.string.language_german);
-                break;
-            case "pt":
-                langName = getString(R.string.language_portuguese);
-                break;
-            case "it":
-                langName = getString(R.string.language_italian);
-                break;
-            case "hu":
-                langName = getString(R.string.language_hungarian);
-                break;
-            case "zh":
-                langName = getString(R.string.language_chinese);
-                break;
-            case "ja":
-                langName = getString(R.string.language_japanese);
-                break;
-            default:
-                langName = getString(R.string.language_spanish);
-                break;
-        }
-
-        tvCurrentLanguage.setText(langName);
-    }
-
     // PERMISSION HANDLING
     public boolean checkStoragePermissions() {
         if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.M) {
@@ -2758,9 +2367,6 @@ public class MainActivity extends AppCompatActivity implements RadioUiHost {
         if (mEngine != null)
             mEngine.seekDown();
     }
-
-
-
 
     /**
      * V4.3: Helper to check if a frequency is stored in presets
@@ -2895,31 +2501,6 @@ public class MainActivity extends AppCompatActivity implements RadioUiHost {
                 }
             } catch (Exception e) {
                 android.util.Log.w("OpenRadioFm", "applyStatusBarVisibility deferred error: " + e.getMessage());
-            }
-        });
-    }
-
-    public void applyLogoModePreference() {
-        if (mPrefs == null) return;
-        int logoMode = mPrefs.getInt("pref_logo_mode", 0); // 0=Car, 1=Clock
-        runOnUiThread(() -> {
-            if (logoMode == 1) {
-                if (mUiMediator != null && mUiMediator.tvDigitalClock != null) {
-                    mUiMediator.tvDigitalClock.setVisibility(View.VISIBLE);
-                }
-                if (mUiMediator != null && mUiMediator.ivCarLogo != null) {
-                    mUiMediator.ivCarLogo.setVisibility(View.GONE);
-                }
-                mClockHandler.removeCallbacks(mClockRunnable);
-                mClockHandler.post(mClockRunnable);
-            } else {
-                if (mUiMediator != null && mUiMediator.tvDigitalClock != null) {
-                    mUiMediator.tvDigitalClock.setVisibility(View.GONE);
-                }
-                mClockHandler.removeCallbacks(mClockRunnable);
-                if (mLogoManager != null) {
-                    mLogoManager.loadCarLogo();
-                }
             }
         });
     }
@@ -3138,49 +2719,10 @@ public class MainActivity extends AppCompatActivity implements RadioUiHost {
         mFreqTickerHandler.removeCallbacks(mFreqTickerRunnable);
     }
 
-    // V18.6: M├®todos para ocultaci├│n autom├ítica de controles
-    public void resetAutoHideTimer() {
-        if (mAutoHideHandler == null || mAutoHideRunnable == null) return;
-        mAutoHideHandler.removeCallbacks(mAutoHideRunnable);
-        if (mPrefs.getBoolean("pref_auto_hide_controls", false) && isV3LayoutActive()) {
-            mAutoHideHandler.postDelayed(mAutoHideRunnable, 5000); // 5 segundos
-        }
-    }
-
-    public void showBottomControls() {
-        if (mUiMediator.bottomControls == null) return;
-        if (mControlsHidden) {
-            mControlsHidden = false;
-            mUiMediator.bottomControls.animate()
-                    .translationY(0)
-                    .setDuration(500)
-                    .setInterpolator(new android.view.animation.AccelerateDecelerateInterpolator())
-                    .start();
-        }
-        resetAutoHideTimer();
-    }
-
-    public void hideBottomControls() {
-        if (mUiMediator.bottomControls == null || mControlsHidden) return;
-        if (!mPrefs.getBoolean("pref_auto_hide_controls", false)) return;
-        
-        mControlsHidden = true;
-        mUiMediator.bottomControls.animate()
-                .translationY(mUiMediator.bottomControls.getHeight() + 100)
-                .setDuration(500)
-                .setInterpolator(new android.view.animation.AccelerateDecelerateInterpolator())
-                .start();
-    }
-
     @Override
     public boolean dispatchTouchEvent(android.view.MotionEvent ev) {
         // Personal build: the first touch after the screen went to just the art only wakes it.
         if (mIdleArt != null && mIdleArt.onTouch(ev)) return true;
-        if (isV3LayoutActive() && mPrefs.getBoolean("pref_auto_hide_controls", false)) {
-            if (ev.getAction() == android.view.MotionEvent.ACTION_DOWN) {
-                showBottomControls();
-            }
-        }
         return super.dispatchTouchEvent(ev);
     }
 
@@ -3202,25 +2744,6 @@ public class MainActivity extends AppCompatActivity implements RadioUiHost {
             return true;
         }
         return super.onKeyDown(keyCode, event);
-    }
-
-    public void toggleLayoutMode() {
-        if (!mIsV3 && !mIsSimpleLayout) { // Estamos en V2 -> Ir a V3
-            mPrefs.edit().putBoolean("pref_layout_v3", true).putBoolean("pref_layout_simple", false).apply();
-            showToast(getString(R.string.toast_layout_v3));
-        } else if (mIsV3) { // Estamos en V3 -> Ir a Simple
-            mPrefs.edit().putBoolean("pref_layout_v3", false).putBoolean("pref_layout_simple", true).apply();
-            showToast(getString(R.string.toast_layout_simple));
-        } else { // Estamos en Simple -> Ir a V2
-            mPrefs.edit().putBoolean("pref_layout_v3", false).putBoolean("pref_layout_simple", false).apply();
-            showToast(getString(R.string.toast_layout_v2));
-        }
-        
-        // V20.1: Pausa breve para que persistan prefs; antes de recreate invalidar Glide/petitions en curso.
-        mMainHandler.postDelayed(() -> {
-            prepareForLayoutModeRecreate();
-            recreate();
-        }, 400);
     }
 
     /**
@@ -3280,65 +2803,6 @@ public class MainActivity extends AppCompatActivity implements RadioUiHost {
             }
         }
     }
-    /**
-     * V20.0: Detecta autom├íticamente si la pantalla tiene una densidad alta (DPI)
-     * y ajusta las gu├¡as y el tama├▒o de los botones para que no se deformen.
-     */
-    void adjustLayoutForDPI() {
-        if (!isV3LayoutActive()) return; 
-        
-        android.util.DisplayMetrics metrics = getResources().getDisplayMetrics();
-        float density = metrics.density;
-        float width = metrics.widthPixels;
-        float height = metrics.heightPixels;
-        float aspectRatio = width / height;
-        
-        android.util.Log.d(TAG, "DPI/Aspect Detection: density=" + density + " ratio=" + aspectRatio + " res=" + width + "x" + height);
-
-        // V20.0: Optimizaci├│n para pantallas Cuadradas/Altas (5:4 o 4:3)
-        // Estas pantallas suelen tener un ancho en DP menor (sw) que las 16:9
-        boolean isTallScreen = aspectRatio < 1.45f;
-
-        if (density > 1.0f || isTallScreen) {
-            // 1. Subir la gu├¡a del texto (0.36 -> 0.32) para dar mucho m├ís espacio abajo
-            // En pantallas altas (5:4), usamos un valor intermedio si no ha sido ya ajustado por el XML base
-            android.view.View guidelineView = findViewById(R.id.guideline_v3_freq_bottom);
-            if (guidelineView instanceof androidx.constraintlayout.widget.Guideline) {
-                float targetPercent = isTallScreen ? 0.38f : 0.32f;
-                ((androidx.constraintlayout.widget.Guideline) guidelineView).setGuidelinePercent(targetPercent);
-            }
-            
-            // 2. Capar el tama├▒o de la fuente de la frecuencia
-            if (tvFrequency instanceof androidx.appcompat.widget.AppCompatTextView) {
-                int maxSp = isTallScreen ? 75 : 72; // Un poco m├ís en pantallas altas
-                ((androidx.appcompat.widget.AppCompatTextView)tvFrequency).setAutoSizeTextTypeUniformWithConfiguration(
-                    12, maxSp, 2, android.util.TypedValue.COMPLEX_UNIT_SP);
-            }
-
-            // 3. Achicar los iconos RDS (originalmente 56dp)
-            int rdsSize = (int) ((isTallScreen ? 38 : 42) * density);
-            scaleView(findViewById(R.id.ivAfIcon), rdsSize, rdsSize);
-            scaleView(findViewById(R.id.ivTaIcon), rdsSize, rdsSize);
-            scaleView(findViewById(R.id.ivTpIcon), rdsSize, rdsSize);
-            
-            // 4. Achicar el logo principal
-            int logoSize = (int) ((isTallScreen ? 44 : 48) * density);
-            scaleView(findViewById(R.id.ivMainLogo), logoSize, logoSize);
-
-            android.util.Log.d(TAG, "DPI dynamic scaling applied (Tall=" + isTallScreen + ")");
-        }
-    }
-
-    private void scaleView(android.view.View v, int w, int h) {
-        if (v != null) {
-            android.view.ViewGroup.LayoutParams params = v.getLayoutParams();
-            if (params != null) {
-                params.width = w;
-                params.height = h;
-                v.setLayoutParams(params);
-            }
-        }
-    }
 
     public int getCurrentBand() {
         if (mEngine != null) {
@@ -3346,7 +2810,6 @@ public class MainActivity extends AppCompatActivity implements RadioUiHost {
         }
         return mLastBand;
     }
-
 
     @Override
     public OnlineStreamManager getOnlineStreamManager() {
@@ -3472,11 +2935,6 @@ public class MainActivity extends AppCompatActivity implements RadioUiHost {
     }
 
     @Override
-    public void armCloudContribFreqSettleWindow() {
-        mCloudContribAllowedAfterMs = android.os.SystemClock.elapsedRealtime() + CLOUD_CONTRIB_FREQ_SETTLE_MS;
-    }
-
-    @Override
     public void clearCachedLogoUrl() {
         mLastLogoUrl = "";
     }
@@ -3499,16 +2957,6 @@ public class MainActivity extends AppCompatActivity implements RadioUiHost {
     @Override
     public Handler getMainHandler() {
         return mMainHandler;
-    }
-
-    @Override
-    public Handler getAutoHideHandler() {
-        return mAutoHideHandler;
-    }
-
-    @Override
-    public Handler getClockHandler() {
-        return mClockHandler;
     }
 
     @Override
@@ -3836,5 +3284,4 @@ public class MainActivity extends AppCompatActivity implements RadioUiHost {
         Log.d(TAG, "HW_AUTO: ACC=" + (accOn ? "ON" : "OFF"));
     }
 }
-
 

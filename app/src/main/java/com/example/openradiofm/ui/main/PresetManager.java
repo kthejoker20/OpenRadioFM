@@ -259,7 +259,7 @@ public class PresetManager {
         }
     }
 
-    public void bindViews(View root, boolean isV3) {
+    public void bindViews(View root) {
         for (int i = 0; i < mPresetsCount; i++) {
             int cardId = mActivity.getResources().getIdentifier("cardP" + (i + 1), "id", mActivity.getPackageName());
             int textId = mActivity.getResources().getIdentifier("tvP" + (i + 1), "id", mActivity.getPackageName());
@@ -319,8 +319,6 @@ public class PresetManager {
         if (index < 0 || index >= mPresetsCount) return;
 
         final boolean lockActive = mPresetTextLockUntilMs[index] > android.os.SystemClock.elapsedRealtime();
-        // Los logos de presets deben quedar estables una vez grabados: no forzar "clear" en transitorios.
-        final boolean forceClearLogo = false;
 
         if (freq <= 0) {
             mLastVisualFreqPerSlot[index] = 0;
@@ -551,58 +549,6 @@ public class PresetManager {
             }
         }
         return -1;
-    }
-
-    /**
-     * V14.2: Navegación por Software (Legacy) - Busca el siguiente favorito más cercano por frecuencia.
-     * Mantenida por compatibilidad.
-     */
-    public int getNextFavorite(int currentFreq) {
-        int nextFreq = -1;
-        int firstFreq = -1;
-        int tolerance = 50; // 0.05 MHz
-
-        for (int i = 0; i < mPresetsCount; i++) {
-            int f = mPresets[i];
-            if (f <= 0) continue;
-
-            if (firstFreq == -1 || f < firstFreq) firstFreq = f;
-
-            if (f > (currentFreq + tolerance)) {
-                if (nextFreq == -1 || f < nextFreq) {
-                    nextFreq = f;
-                }
-            }
-        }
-
-        if (nextFreq == -1) nextFreq = firstFreq;
-        return (nextFreq != -1 && Math.abs(nextFreq - currentFreq) > tolerance) ? nextFreq : -1;
-    }
-
-    /**
-     * V14.2: Navegación por Software (Legacy) - Busca el favorito anterior más cercano por frecuencia.
-     * Mantenida por compatibilidad.
-     */
-    public int getPreviousFavorite(int currentFreq) {
-        int prevFreq = -1;
-        int lastFreq = -1;
-        int tolerance = 50; // 0.05 MHz
-
-        for (int i = 0; i < mPresetsCount; i++) {
-            int f = mPresets[i];
-            if (f <= 0) continue;
-
-            if (lastFreq == -1 || f > lastFreq) lastFreq = f;
-
-            if (f < (currentFreq - tolerance)) {
-                if (prevFreq == -1 || f > prevFreq) {
-                    prevFreq = f;
-                }
-            }
-        }
-
-        if (prevFreq == -1) prevFreq = lastFreq;
-        return (prevFreq != -1 && Math.abs(prevFreq - currentFreq) > tolerance) ? prevFreq : -1;
     }
 
     /**

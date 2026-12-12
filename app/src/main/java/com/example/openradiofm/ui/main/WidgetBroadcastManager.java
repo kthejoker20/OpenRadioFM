@@ -146,8 +146,6 @@ public class WidgetBroadcastManager {
             // 4. Fuente de sistema
             broadcastSource(context);
 
-            // 5. Widget propio con inyección de logo asíncrona
-            updateOwnWidget(context, freq, band, rdsName, repo);
 
         } catch (Exception ex) {
             Log.e(TAG, "Error updating launcher widgets", ex);
@@ -228,18 +226,6 @@ public class WidgetBroadcastManager {
         src.putExtra("source", 1); // 1 = Radio
         src.putExtra("sourceName", "Radio");
         ctx.sendBroadcast(src);
-    }
-
-    private void updateOwnWidget(Context ctx, int freq, int band,
-                                 String rdsName, RadioRepository repo) {
-        com.example.openradiofm.widget.OpenRadioFmWidgetProvider
-                .updateStationDisplay(ctx, freq, band, rdsName);
-        if (repo != null) {
-            repo.getStationInfo(freq, logoUrl -> {
-                com.example.openradiofm.widget.OpenRadioFmWidgetProvider
-                        .updateStationDisplay(ctx, freq, band, rdsName, logoUrl);
-            }, rdsName);
-        }
     }
 
     // ==================== Helpers ====================

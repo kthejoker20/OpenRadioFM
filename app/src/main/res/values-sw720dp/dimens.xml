@@ -4,5 +4,4 @@
     <dimen name="layout_v2_screen_edge_padding">18dp</dimen>
 
     <!-- Layout V3: “aire” extra en presets (inicio izquierda) -->
-    <dimen name="layout_v3_preset_edge_padding_start">18dp</dimen>
 </resources>

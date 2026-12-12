@@ -35,8 +35,6 @@ public final class DayModeManager {
         if (!(mActivity instanceof MainActivity)) return;
         MainActivity main = (MainActivity) mActivity;
         if (main.mThemeManager == null || main.mThemeManager.getActiveSkin() != ThemeManager.Skin.DAY_MODE) return;
-        // No tocar Simple Layout (mantener comportamiento original). Layout 2 y Layout 3 sí.
-        if (main.mIsSimpleLayout) return;
 
         final int dayBlack = Color.BLACK;
         final int dayDim = Color.parseColor("#FF555555");
@@ -89,7 +87,6 @@ public final class DayModeManager {
     public void resetDayModeColors(int lastFreq) {
         if (!(mActivity instanceof MainActivity)) return;
         MainActivity main = (MainActivity) mActivity;
-        if (main.mIsSimpleLayout) return;
 
         // Al salir de DAY_MODE, el resto de skins siguen el esquema actual (texto blanco salvo CLEAR).
         boolean isLight = (main.mThemeManager != null && main.mThemeManager.getActiveSkin() == ThemeManager.Skin.CLEAR);

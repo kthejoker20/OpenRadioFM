@@ -53,7 +53,6 @@ import com.example.openradiofm.ui.main.PlaybackManager;
 import com.example.openradiofm.ui.main.RadioServiceController;
 import com.example.openradiofm.ui.main.RadioSessionController;
 import com.example.openradiofm.ui.main.RadioSessionState;
-import com.example.openradiofm.widget.OpenRadioFmWidgetProvider;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -121,7 +120,6 @@ public class RadioMediaService extends MediaBrowserServiceCompat {
     public static final String ACTION_MT8163_FM_HANDOFF_COMPLETE =
             "com.example.openradiofm.action.MT8163_FM_HANDOFF_COMPLETE";
     private static final String MEDIA_ROOT_ID = "radio_root";
-    private static final String BANDS_ID = "bands";
     private static final String BAND_PREFIX = "band:"; // band:<idx>
     private static final String PRESET_PREFIX = "preset:"; // preset:<band>:<slot>:<freqKhz>
     private static final String RECENTS_ID = "recent";
@@ -508,7 +506,6 @@ public class RadioMediaService extends MediaBrowserServiceCompat {
                         new Handler(Looper.getMainLooper()).postDelayed(() -> {
                             int f = getLiveFreqKhzOrDefault(0);
                             updateMetadataFromPrefs(f);
-                            updateHomeAppWidgetSync();
                         }, 450);
                     } catch (Exception ignored) {}
                 }
@@ -839,7 +836,6 @@ public class RadioMediaService extends MediaBrowserServiceCompat {
                 // re-ejecutan el “ritual” (LOC/focus/channel/params) y vuelven a la frecuencia previa.
                 ensureAudibleWithoutRecovery();
                 // QS/OEM: el callback de frecuencia puede llegar tarde; refresco diferido por si la Activity no está viva.
-                scheduleHomeWidgetRefreshFallback();
             } else {
                 Log.w(TAG, "handleWidgetSeek: motor null tras maybeStartEngine (arranque en cola)");
             }
@@ -905,46 +901,6 @@ public class RadioMediaService extends MediaBrowserServiceCompat {
         }
     }
 
-    /**
-     * Widget propio: la UI solo actualiza desde {@link com.example.openradiofm.ui.main.MainActivity#sendWidgetUpdateIntent};
-     * con la app en segundo plano o sin Activity, el servicio debe refrescar frecuencia/PS (p. ej. seek desde widget en QS6).
-     */
-    private void scheduleHomeWidgetRefreshFallback() {
-        mMainHandler.removeCallbacks(mWidgetRefreshFallbackRunnable);
-        mMainHandler.postDelayed(mWidgetRefreshFallbackRunnable, 450);
-        mMainHandler.postDelayed(mWidgetRefreshFallbackRunnable, 1200);
-    }
-
-    private final Runnable mWidgetRefreshFallbackRunnable = this::updateHomeAppWidgetSync;
-
-    private void updateHomeAppWidgetSync() {
-        try {
-            int freq = getLiveFreqKhzOrDefault(0);
-            int band = getCurrentBandOrDefault(0);
-            String ps = "";
-            if (mSessionController != null) {
-                RadioSessionState s = mSessionController.getCurrentState();
-                if (s != null && s.rdsName != null && !s.rdsName.trim().isEmpty()) {
-                    ps = s.rdsName.trim();
-                }
-            }
-            if (ps.isEmpty() && freq > 0 && mStationNamePrefs != null) {
-                String rds = mStationNamePrefs.getString("RDS_" + freq, null);
-                if (rds != null && !rds.trim().isEmpty()) {
-                    ps = rds.trim();
-                } else {
-                    String custom = mStationNamePrefs.getString("CUSTOM_" + freq, null);
-                    if (custom != null && !custom.trim().isEmpty()) {
-                        ps = custom.trim();
-                    }
-                }
-            }
-            OpenRadioFmWidgetProvider.updateStationDisplay(getApplicationContext(), freq, band, ps);
-        } catch (Exception e) {
-            Log.w(TAG, "updateHomeAppWidgetSync falló", e);
-        }
-    }
-
     private final com.example.openradiofm.data.source.RadioEngineCallback mEngineCallback =
             new com.example.openradiofm.data.source.RadioEngineCallback() {
                 @Override
@@ -959,7 +915,6 @@ public class RadioMediaService extends MediaBrowserServiceCompat {
                     mNpRdsAt = 0L;
                     updateMetadataFromPrefs(freqKhz);
                     saveRecentFrequency(freqKhz);
-                    updateHomeAppWidgetSync();
                 }
 
                 @Override
@@ -967,7 +922,6 @@ public class RadioMediaService extends MediaBrowserServiceCompat {
                     if (mSessionController != null) {
                         mSessionController.onBandChanged(band);
                     }
-                    updateHomeAppWidgetSync();
                 }
 
                 @Override
@@ -989,7 +943,6 @@ public class RadioMediaService extends MediaBrowserServiceCompat {
                     }
                     if (name != null && !name.trim().isEmpty()) mNpRdsAt = android.os.SystemClock.elapsedRealtime();
                     updateMetadataFromPrefs(getLiveFreqKhzOrDefault(0));
-                    updateHomeAppWidgetSync();
                 }
 
                 @Override
@@ -1275,14 +1228,12 @@ public class RadioMediaService extends MediaBrowserServiceCompat {
                     else mEngine.seekDown();
                 }
                 handlePlay();
-                scheduleHomeWidgetRefreshFallback();
             } else {
                 enqueueSkip(direction > 0 ? +1 : -1, true);
                 maybeStartEngine();
                 mIsPlaying = true;
                 setPlaybackState(true);
                 ensureNotificationVisible();
-                scheduleHomeWidgetRefreshFallback();
             }
         } catch (Exception e) {
             Log.w(TAG, "handleWidgetPresetSkip(" + direction + ") falló", e);
@@ -2630,7 +2581,7 @@ public class RadioMediaService extends MediaBrowserServiceCompat {
                     "OpenRadioFM Playback",
                     NotificationManager.IMPORTANCE_LOW
             );
-            channel.setDescription("Controles de reproducción de la radio");
+            channel.setDescription("Radio playback controls");
             mNotificationManager.createNotificationChannel(channel);
         }
     }
@@ -2684,12 +2635,6 @@ public class RadioMediaService extends MediaBrowserServiceCompat {
                     .setContentTitle(title)
                     .build();
         }
-    }
-
-    private void sendBroadcastToActivity(String action) {
-        Intent intent = new Intent("com.example.openradiofm.MEDIA_CONTROL");
-        intent.putExtra("command", action);
-        sendBroadcast(intent);
     }
 
     @Nullable
@@ -2789,9 +2734,9 @@ public class RadioMediaService extends MediaBrowserServiceCompat {
     public void onLoadChildren(@NonNull String parentId, @NonNull Result<List<MediaBrowserCompat.MediaItem>> result) {
         if (MEDIA_ROOT_ID.equals(parentId)) {
             List<MediaBrowserCompat.MediaItem> items = new ArrayList<>();
-            items.add(makeBrowsable(FAVORITES_ID, "Favoritos", "Mis emisoras"));
-            items.add(makeBrowsable(RECENTS_ID, "Recientes", "Últimas emisoras"));
-            items.add(makeBrowsable(SUGGESTED_ID, "Sugeridos", "Recomendados"));
+            items.add(makeBrowsable(FAVORITES_ID, "Favorites", "My stations"));
+            items.add(makeBrowsable(RECENTS_ID, "Recent", "Last stations"));
+            items.add(makeBrowsable(SUGGESTED_ID, "Suggested", "Recommended"));
             // Bandas como raíz (OEM-like)
             items.add(makeBrowsable("band:0", "FM1", "Presets"));
             items.add(makeBrowsable("band:1", "FM2", "Presets"));
@@ -2843,7 +2788,7 @@ public class RadioMediaService extends MediaBrowserServiceCompat {
                                 new MediaDescriptionCompat.Builder()
                                         .setMediaId(vId)
                                         .setTitle(name != null && !name.isEmpty() ? name : String.format(Locale.getDefault(), "%.1f MHz", f / 1000.0f))
-                                        .setSubtitle("Favorito")
+                                        .setSubtitle("Favorite")
                                         .setExtras(extras)
                                         .build(),
                                 MediaBrowserCompat.MediaItem.FLAG_PLAYABLE
@@ -2872,7 +2817,7 @@ public class RadioMediaService extends MediaBrowserServiceCompat {
                         new MediaDescriptionCompat.Builder()
                                 .setMediaId(RECENT_PREFIX + f)
                                 .setTitle(title)
-                                .setSubtitle("Reciente")
+                                .setSubtitle("Recent")
                                 .build(),
                         MediaBrowserCompat.MediaItem.FLAG_PLAYABLE
                 ));
@@ -2896,7 +2841,7 @@ public class RadioMediaService extends MediaBrowserServiceCompat {
                         new MediaDescriptionCompat.Builder()
                                 .setMediaId(SUGGEST_PREFIX + f)
                                 .setTitle(d.getTitle())
-                                .setSubtitle("Sugerido")
+                                .setSubtitle("Suggested")
                                 .build(),
                         MediaBrowserCompat.MediaItem.FLAG_PLAYABLE
                 ));
@@ -2916,7 +2861,7 @@ public class RadioMediaService extends MediaBrowserServiceCompat {
                         new MediaDescriptionCompat.Builder()
                                 .setMediaId(SUGGEST_PREFIX + f)
                                 .setTitle(d.getTitle())
-                                .setSubtitle("Sugerido")
+                                .setSubtitle("Suggested")
                                 .build(),
                         MediaBrowserCompat.MediaItem.FLAG_PLAYABLE
                 ));

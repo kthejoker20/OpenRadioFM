@@ -8,7 +8,7 @@ import android.widget.TextView;
 
 import com.example.openradiofm.R;
 import com.example.openradiofm.data.source.RdsDatabase;
-import com.example.openradiofm.data.source.SupabaseLogoSource;
+import com.example.openradiofm.data.source.RdsText;
 import com.example.openradiofm.utils.MetadataUtils;
 import com.example.openradiofm.utils.PtyManager;
 
@@ -51,7 +51,7 @@ public class RDSManager {
     }
 
     public void onRdsName(String name) {
-        if (name != null && SupabaseLogoSource.isGarbageZeroPs(name)) {
+        if (name != null && RdsText.isGarbageZeroPs(name)) {
             return;
         }
         if (tvRdsName != null && name != null && !name.isEmpty()) {
@@ -131,39 +131,6 @@ public class RDSManager {
             if (tvRdsName != null) tvRdsName.setText("");
             if (tvRdsInfo != null) tvRdsInfo.setText("");
             if (tvPty != null) tvPty.setText(mContext.getString(R.string.pty_none));
-        }
-    }
-
-    /**
-     * V16.2: Centraliza la visualización de RDS en una sola llamada desde MainActivity.
-     * Mueve la lógica de visibilidad y colores fuera de la Activity.
-     */
-    public void updateRDSDisplay(int freqKhz, boolean isNight, int nightBlue, int white) {
-        // 1. RDS Name (PS) - Aunque esté GONE en XML, mantenemos la lógica para retrocompatibilidad
-        String displayName = getDisplayName(freqKhz);
-        if (tvRdsName != null) {
-            MainActivity.setTextIfChanged(tvRdsName, displayName != null ? displayName : "");
-            MainActivity.setTextColorIfChanged(tvRdsName, isNight ? nightBlue : white);
-        }
-
-        // 2. RDS Info (RT)
-        if (tvRdsInfo != null) {
-            String currentText = tvRdsInfo.getText().toString();
-            // Si el texto es el por defecto o está vacío, lo limpiamos
-            if (currentText.isEmpty() || currentText.equals("RDS TEXT INFO") || currentText.equals("RDS Info Text")) {
-                MainActivity.setTextIfChanged(tvRdsInfo, "");
-            }
-            MainActivity.setVisibilityIfChanged(tvRdsInfo, SongArt.adLike(tvRdsInfo.getText().toString()) ? View.INVISIBLE : View.VISIBLE);
-            MainActivity.setTextColorIfChanged(tvRdsInfo, isNight ? nightBlue : white);
-            if (!tvRdsInfo.isSelected()) {
-                tvRdsInfo.setSelected(true); // Forzar marquee solo una vez
-            }
-        }
-
-        // 3. PTY
-        updatePtyUI(mCurrentPty);
-        if (tvPty != null) {
-            MainActivity.setTextColorIfChanged(tvPty, isNight ? nightBlue : white);
         }
     }
 

@@ -44,19 +44,9 @@ public class ThemeManager {
         }
     }
 
-    /**
-     * Listener para que el manager notifique al host cuando necesita
-     * ejecutar lógica que depende del contexto de la Activity
-     * (como aplicar night mode colors que vive en NightModeManager).
-     */
-    public interface SkinAppliedListener {
-        void onSkinApplied(Skin skin);
-    }
-
     private final SharedPreferences prefs;
     private final Activity mActivity;
     private SharedPreferences mLayoutPrefs;
-    private SkinAppliedListener mListener;
     private Skin mCurrentSkin = Skin.CLASSIC;
 
     public ThemeManager(android.content.Context context) {
@@ -68,11 +58,6 @@ public class ThemeManager {
     /** V16.2: Establece las SharedPreferences del layout (las mismas que usa MainActivity). */
     public void setLayoutPrefs(SharedPreferences layoutPrefs) {
         this.mLayoutPrefs = layoutPrefs;
-    }
-
-    /** Registra listener para recibir notificación post-applySkin. */
-    public void setSkinAppliedListener(SkinAppliedListener listener) {
-        this.mListener = listener;
     }
 
     // ==================== Persistencia ====================
@@ -208,16 +193,6 @@ public class ThemeManager {
             mActivity.getWindow().getDecorView().setBackgroundColor(bgColor);
         } catch (Exception ignored) {}
 
-        // Detectar layout activo
-        boolean isLayoutV3 = mLayoutPrefs != null && mLayoutPrefs.getBoolean("pref_layout_v3", false);
-        boolean isSimpleLayout = mLayoutPrefs != null && mLayoutPrefs.getBoolean("pref_layout_simple", false);
-        // Layout simple: Modo Día no altera botones (se mantiene comportamiento original).
-        if (isSimpleLayout && skin == Skin.DAY_MODE) {
-            skin = Skin.CLASSIC;
-            this.mCurrentSkin = skin;
-            drawableId = getSkinDrawableId();
-        }
-
         // V20.4: Unified skin application for all layouts (V2, V3, Simple)
         // This ensures all boxes (Frequency, RDS, etc.) match the favorite boxes' transparency.
         int[] viewIds = {
@@ -226,87 +201,39 @@ public class ThemeManager {
                 R.id.btnFavPrev, R.id.btnFavNext,
                 R.id.tvRdsName, R.id.tvRdsInfo,
                 R.id.btnBand, R.id.btnAutoScan, R.id.boxAutoScan,
-                R.id.boxLogo, R.id.containerBand, R.id.containerRds, R.id.bottomControls,
+                R.id.boxLogo,
                 R.id.btnLocDx, R.id.btnRecent, R.id.btnMute, R.id.btnSettings, R.id.btnGps,
                 R.id.btnExtra1, R.id.btnExtra2, R.id.btnPowerOff, R.id.tuneDial
         };
 
-        if (isLayoutV3 && !isSimpleLayout) {
-            // Layout V3 (no Simple aunque pref_layout_v3 quedara true por import):
-            // 1. Quitar los bordes a todos (excepto Frequency y Fav) -> No les aplicamos el background.
-            //    En el XML ya tienen ?attr/selectableItemBackgroundBorderless. Así que los restauramos o saltamos.
-            
-            // Le forzamos el glass card neutro a boxFrequency para que tenga borde pero NO tome el color del skin activo.
-            View freqBox = mActivity.findViewById(R.id.boxFrequency);
-            if (freqBox != null) {
-                int pL = freqBox.getPaddingLeft(), pT = freqBox.getPaddingTop();
-                int pR = freqBox.getPaddingRight(), pB = freqBox.getPaddingBottom();
-                freqBox.setBackgroundResource(skin == Skin.DAY_MODE
-                        ? R.drawable.bg_glass_card_day
-                        : R.drawable.bg_glass_card_classic);
-                freqBox.setPadding(pL, pT, pR, pB);
+        // Comportamiento V2 normal: aplica el skin entero a todos los views.
+        // Layout 2: el cristal del autoscan va en boxAutoScan; el icono (btnAutoScan) no debe llevar el drawable
+        // para que la animación de giro no rote el recuadro.
+        for (int id : viewIds) {
+            if (id == R.id.boxAutoScan) {
+                View box = mActivity.findViewById(R.id.boxAutoScan);
+                if (box != null) continue;
             }
-            
-            // Para el resto de views genéricas, removemos el fondo (o restauramos algo básico si se requiere), 
-            // pero lo más seguro es resetearlos a un background estandar borrando el color card.
-            // Para no sobrecomplicar, simplemente reestablecemos su fondo a transparente
-            // o a un recurso seleccionable para botones.
-            android.util.TypedValue outValue = new android.util.TypedValue();
-            mActivity.getTheme().resolveAttribute(android.R.attr.selectableItemBackgroundBorderless, outValue, true);
-            for (int id : viewIds) {
-                if (id == R.id.boxFrequency) continue;
-                View v = mActivity.findViewById(id);
-                if (v != null && v instanceof android.widget.ImageButton || id == R.id.ivDataActivity) {
-                    v.setBackgroundResource(outValue.resourceId);
-                } else if (v != null) {
-                    // Contenedores genéricos, sin borde
-                    v.setBackgroundResource(android.R.color.transparent);
-                }
+            if (id == R.id.btnLocDx) {
+                // Personal build: inside the scan card it has no glass of its own.
+                View loc = mActivity.findViewById(R.id.btnLocDx);
+                View box = mActivity.findViewById(R.id.boxAutoScan);
+                if (loc != null && box instanceof android.view.ViewGroup && isInside(loc, box)) continue;
             }
-        } else if (isSimpleLayout) {
-            // Layout Simple: Sin bordes de skin interactivos, fondo transparente
-            android.util.TypedValue outValue = new android.util.TypedValue();
-            mActivity.getTheme().resolveAttribute(android.R.attr.selectableItemBackgroundBorderless, outValue, true);
-            
-            for (int id : viewIds) {
-                if (id == R.id.boxFrequency) continue; 
-                View v = mActivity.findViewById(id);
-                if (v != null && v instanceof android.widget.ImageButton) {
-                    v.setBackgroundResource(outValue.resourceId);
-                } else if (v != null) {
-                    v.setBackgroundResource(android.R.color.transparent);
-                }
+            View v;
+            if (id == R.id.btnAutoScan) {
+                View box = mActivity.findViewById(R.id.boxAutoScan);
+                v = box != null ? box : mActivity.findViewById(R.id.btnAutoScan);
+            } else {
+                v = mActivity.findViewById(id);
             }
-        } else {
-            // Comportamiento V2 normal: aplica el skin entero a todos los views.
-            // Layout 2: el cristal del autoscan va en boxAutoScan; el icono (btnAutoScan) no debe llevar el drawable
-            // para que la animación de giro no rote el recuadro.
-            for (int id : viewIds) {
-                if (id == R.id.boxAutoScan) {
-                    View box = mActivity.findViewById(R.id.boxAutoScan);
-                    if (box != null) continue;
-                }
-                if (id == R.id.btnLocDx) {
-                    // Personal build: inside the scan card it has no glass of its own.
-                    View loc = mActivity.findViewById(R.id.btnLocDx);
-                    View box = mActivity.findViewById(R.id.boxAutoScan);
-                    if (loc != null && box instanceof android.view.ViewGroup && isInside(loc, box)) continue;
-                }
-                View v;
-                if (id == R.id.btnAutoScan) {
-                    View box = mActivity.findViewById(R.id.boxAutoScan);
-                    v = box != null ? box : mActivity.findViewById(R.id.btnAutoScan);
-                } else {
-                    v = mActivity.findViewById(id);
-                }
-                if (v != null) {
-                    int pL = v.getPaddingLeft();
-                    int pT = v.getPaddingTop();
-                    int pR = v.getPaddingRight();
-                    int pB = v.getPaddingBottom();
-                    v.setBackgroundResource(drawableId);
-                    v.setPadding(pL, pT, pR, pB);
-                }
+            if (v != null) {
+                int pL = v.getPaddingLeft();
+                int pT = v.getPaddingTop();
+                int pR = v.getPaddingRight();
+                int pB = v.getPaddingBottom();
+                v.setBackgroundResource(drawableId);
+                v.setPadding(pL, pT, pR, pB);
             }
         }
 
@@ -315,23 +242,10 @@ public class ThemeManager {
             int id = mActivity.getResources().getIdentifier("cardP" + i, "id", mActivity.getPackageName());
             View v = mActivity.findViewById(id);
             if (v != null) {
-                if (isSimpleLayout) {
-                    // En Simple Layout los presets no tienen el recuadro colorido
-                    android.util.TypedValue outValue = new android.util.TypedValue();
-                    mActivity.getTheme().resolveAttribute(android.R.attr.selectableItemBackground, outValue, true);
-                    v.setBackgroundResource(outValue.resourceId);
-                } else {
-                    v.setBackgroundResource(drawableId);
-                }
+                v.setBackgroundResource(drawableId);
             }
         }
 
-        // V2.5: Notificación eliminada. MainActivity ahora aplica Night Mode secuencialmente en su wrapper applySkin().
-        /*
-        if (mListener != null) {
-            mListener.onSkinApplied(skin);
-        }
-        */
     }
 
     /** Personal build: [child] sits somewhere inside [parent]. */

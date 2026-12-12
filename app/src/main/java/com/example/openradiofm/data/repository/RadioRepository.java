@@ -9,13 +9,8 @@ import android.os.Looper;
 import android.os.SystemClock;
 import android.util.Log;
 
-import com.example.openradiofm.BuildConfig;
 import com.example.openradiofm.data.model.RadioStation;
-import com.example.openradiofm.data.source.CloudContributionGuard;
 import com.example.openradiofm.data.source.RootRDSSource;
-import com.example.openradiofm.data.source.SupabaseLogoSource;
-import com.example.openradiofm.data.source.WebRadioSource;
-import com.example.openradiofm.data.source.network.model.SupabaseLogoResponse;
 
 import java.io.File;
 import java.io.FileOutputStream;
@@ -28,78 +23,33 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
-import retrofit2.Call;
-import retrofit2.Response;
-
 /**
- * Repositorio central de datos de radio unificado (OpenRadioFM 5.5 Universal).
- * - Soporta Modo 100% OFFLINE por defecto (cero red, logos en /sdcard/RadioLogos).
- * - Soporta Modo ONLINE configurable (Supabase, RadioBrowser, streaming, contribución comunitaria).
- * - Gobernado centralmente por 'pref_offline_mode'.
+ * Station names, logos (in /sdcard/RadioLogos) and saved stream addresses, all kept on the stereo.
+ * (Personal build: the upstream online mode - Supabase community cloud, Radio Browser logos - is gone.)
  */
 public class RadioRepository {
     private static final String TAG = "RadioRepository";
-    private static final long MIN_ACTIVITY_INDICATOR_MS = 350L;
-    private static final long CLOUD_PS_STABLE_MS = 4000L;
-    private static final long CLOUD_PS_ONLY_UPSERT_COOLDOWN_MS = 6L * 60L * 60L * 1000L; // 6h
 
     private final RootRDSSource rootSource;
-    private final WebRadioSource webSource;
-    private final SupabaseLogoSource supabaseSource;
     private final boolean useRoot;
     private final SharedPreferences mPrefs;
     private final SharedPreferences mGlobalPrefs;
     private final Context mContext;
-
-    private CloudContributionGuard cloudGuard = null;
 
     private final ExecutorService logoExecutor = Executors.newFixedThreadPool(2);
     private final Handler mMainHandler = new Handler(Looper.getMainLooper());
 
     private final ConcurrentHashMap<String, String> logoCache = new ConcurrentHashMap<>();
     private final ConcurrentHashMap<String, String> nameLogoCache = new ConcurrentHashMap<>();
-    private final Set<String> pendingRequests = Collections.synchronizedSet(new HashSet<>());
-
-    private final Object cloudPsStabilityLock = new Object();
-    private int cloudPsStableFreqKHz = -1;
-    private String cloudPsStablePiNorm = "";
-    private String cloudPsStablePsNorm = "";
-    private long cloudPsStableSinceMs = 0L;
-    private final ConcurrentHashMap<String, Long> cloudPsOnlyUpsertCache = new ConcurrentHashMap<>();
 
     public RadioRepository(Context context, boolean enableRoot) {
         this.useRoot = enableRoot;
         this.mContext = context;
         this.rootSource = enableRoot ? new RootRDSSource() : null;
-        this.webSource = new WebRadioSource();
-        this.supabaseSource = new SupabaseLogoSource();
         this.mPrefs = context.getSharedPreferences("RadioStationNames", Context.MODE_PRIVATE);
         this.mGlobalPrefs = context.getSharedPreferences("RadioPresets", Context.MODE_PRIVATE);
 
         ensureRadioLogosFolderExists();
-    }
-
-    public boolean isOfflineMode() {
-        if (mGlobalPrefs == null) return true;
-        return mGlobalPrefs.getBoolean("pref_offline_mode", true);
-    }
-
-    public void setCloudContributionGuard(CloudContributionGuard guard) {
-        this.cloudGuard = guard;
-    }
-
-    private boolean mayContributeCloud() {
-        return cloudGuard == null || cloudGuard.allowCloudContributionNow();
-    }
-
-    public void setDataActivityListener(SupabaseLogoSource.DataActivityListener listener) {
-        if (supabaseSource != null) {
-            supabaseSource.setDataActivityListener(listener);
-        }
-    }
-
-    public SupabaseLogoSource getSupabaseSource() {
-        return supabaseSource;
     }
 
     private File getAppLogoDir() {
@@ -183,8 +133,6 @@ public class RadioRepository {
         if (!name.equals(currentRds)) {
             mPrefs.edit().putString("RDS_" + freqKHz, name).apply();
             clearMemoryCacheForFrequency(freqKHz);
-            String pi = mPrefs.getString("PI_" + freqKHz, "");
-            notifyPsSampleForCloudStability(freqKHz, pi, name);
         }
     }
 
@@ -206,8 +154,6 @@ public class RadioRepository {
         if (!pi.equals(currentPi)) {
             mPrefs.edit().putString("PI_" + freqKHz, pi).apply();
             clearMemoryCacheForFrequency(freqKHz);
-            String ps = mPrefs.getString("RDS_" + freqKHz, "");
-            notifyPsSampleForCloudStability(freqKHz, pi, ps);
         }
     }
 
@@ -281,13 +227,6 @@ public class RadioRepository {
                     callback.onLogoFound(cachedPath);
             }
 
-            if (!isOfflineMode() && !"NO_LOGO".equals(cachedPath)) {
-                if (streamUrlStored == null) {
-                    fetchStreamUrlAsync(cacheKey, freqKHz, finalName, piCode, station);
-                }
-            } else if (!isOfflineMode() && "NO_LOGO".equals(cachedPath)) {
-                maybeContributePsOnlyToCloud(freqKHz, piCode, finalName);
-            }
             return station;
         }
 
@@ -300,12 +239,6 @@ public class RadioRepository {
             logoCache.put(cacheKey, cachedPath);
             if (callback != null)
                 callback.onLogoFound(cachedPath);
-
-            if (!isOfflineMode()) {
-                if (streamUrlStored == null) {
-                    fetchStreamUrlAsync(cacheKey, freqKHz, finalName, piCode, station);
-                }
-            }
             return station;
         }
 
@@ -319,161 +252,11 @@ public class RadioRepository {
             if (callback != null)
                 callback.onLogoFound(logoPath);
 
-            if (!isOfflineMode()) {
-                if (streamUrlStored == null) {
-                    fetchStreamUrlAsync(cacheKey, freqKHz, finalName, piCode, station);
-                }
-                boolean contribCloud = mGlobalPrefs.getBoolean("pref_cloud_contrib", true);
-                if (contribCloud && mayContributeCloud()
-                        && isPsStableForCloudContribution(freqKHz, piCode, finalName)
-                        && SupabaseLogoSource.isAcceptableForCloudUpsert(piCode != null ? piCode : "", finalName != null ? finalName : "")) {
-                    final String fPi = piCode;
-                    final String fName = finalName;
-                    final String fPath = logoPath;
-                    logoExecutor.submit(() -> supabaseSource.upsertLogoData(mContext, fPi, fName, freqKHz, "file://" + fPath, null));
-                }
-            }
         } else {
-            if (isOfflineMode()) {
-                Log.d(TAG, "NOT FOUND LOCAL LOGO (OFFLINE)");
-                logoCache.put(cacheKey, "NO_LOGO");
-            } else {
-                fetchLogoFromNetworkAsync(cacheKey, sanitizedNameKey, freqKHz, finalName, piCode, station, callback);
-            }
+            logoCache.put(cacheKey, "NO_LOGO");
         }
 
         return station;
-    }
-
-    private void fetchLogoFromNetworkAsync(String cacheKey, String sanitizedNameKey, int freqKHz,
-                                           String finalName, String piCode, RadioStation station, LogoCallback callback) {
-        if (freqKHz < 30000) {
-            return;
-        }
-        if (!isOfflineMode() && station.getStreamUrl() == null) {
-            fetchStreamUrlAsync(cacheKey, freqKHz, finalName, piCode, station);
-        }
-        boolean onlineLogosEnabled = mGlobalPrefs.getBoolean("pref_logos_online", true);
-        if (!onlineLogosEnabled) {
-            logoCache.put(cacheKey, "NO_LOGO");
-            return;
-        }
-
-        if (!tryMarkPending(cacheKey)) {
-            return;
-        }
-        if (logoExecutor == null || logoExecutor.isShutdown()) {
-            removePending(cacheKey);
-            return;
-        }
-
-        final String stationNameForLambda = finalName;
-        logoExecutor.submit(() -> {
-            try {
-                String country = getCountryCode();
-                int provider = mGlobalPrefs.getInt("pref_logo_provider", 0); // 0=Supabase, 1=Web, 2=Both
-                String logoUrlToDownload = null;
-
-                SupabaseLogoResponse supabaseData = null;
-                if (provider == 0 || provider == 2) {
-                    final long supabaseActivityStartMs = SystemClock.uptimeMillis();
-                    supabaseSource.notifyActivity(true);
-                    try {
-                        String pi = piCode != null ? piCode : "";
-                        String cName = mPrefs.getString("CUSTOM_" + freqKHz, null);
-                        Call<List<SupabaseLogoResponse>> call = null;
-
-                        if (cName != null && !cName.isEmpty() && !SupabaseLogoSource.isNameGeneric(cName)) {
-                            call = supabaseSource.getSupabaseApi().getLogosByName(supabaseSource.getApiKey(), "Bearer " + supabaseSource.getApiKey(), "ilike." + cName.trim(), "eq." + country, "*");
-                        } else if (piCode != null && !piCode.isEmpty()) {
-                            call = supabaseSource.getSupabaseApi().getLogosByPi(supabaseSource.getApiKey(), "Bearer " + supabaseSource.getApiKey(), "ilike." + piCode, "eq." + country, "*");
-                        } else if (stationNameForLambda != null && !SupabaseLogoSource.isNameGeneric(stationNameForLambda)) {
-                            call = supabaseSource.getSupabaseApi().getLogosByName(supabaseSource.getApiKey(), "Bearer " + supabaseSource.getApiKey(), "ilike." + stationNameForLambda.trim(), "eq." + country, "*");
-                        }
-
-                        if (call != null) {
-                            Response<List<SupabaseLogoResponse>> res = call.execute();
-                            if (res.isSuccessful() && res.body() != null && !res.body().isEmpty()) {
-                                supabaseData = pickBestSupabaseRow(res.body(), freqKHz, stationNameForLambda);
-                            }
-                        }
-                        if (supabaseData != null) {
-                            logoUrlToDownload = supabaseData.getLogoUrl();
-                            String streamUrlToSave = supabaseData.getStreamUrl() != null ? supabaseData.getStreamUrl() : "";
-                            mPrefs.edit().putString("STREAM_" + freqKHz, streamUrlToSave).apply();
-                            if (!streamUrlToSave.isEmpty()) {
-                                station.setStreamUrl(streamUrlToSave);
-                            }
-                        } else {
-                            mPrefs.edit().putString("STREAM_" + freqKHz, "").apply();
-                        }
-                    } catch (Exception e) {
-                        Log.e(TAG, "Error fetching Supabase data", e);
-                    } finally {
-                        finishSupabaseActivityWithMinDuration(supabaseActivityStartMs);
-                    }
-                }
-
-                if (logoUrlToDownload == null && (provider == 1 || provider == 2)) {
-                    logoUrlToDownload = webSource.fetchLogo(freqKHz, stationNameForLambda, country);
-                }
-
-                if (logoUrlToDownload != null) {
-                    String savedPath = downloadAndSaveLogo(logoUrlToDownload, freqKHz, stationNameForLambda);
-                    if (savedPath != null) {
-                        station.setLogoUrl(savedPath);
-                        logoCache.put(cacheKey, savedPath);
-                        if (sanitizedNameKey != null) nameLogoCache.put(sanitizedNameKey, savedPath);
-                        if (callback != null) callback.onLogoFound(savedPath);
-                    } else {
-                        station.setLogoUrl(logoUrlToDownload);
-                        logoCache.put(cacheKey, logoUrlToDownload);
-                        if (sanitizedNameKey != null) nameLogoCache.put(sanitizedNameKey, logoUrlToDownload);
-                        if (callback != null) callback.onLogoFound(logoUrlToDownload);
-                    }
-                } else {
-                    logoCache.put(cacheKey, "NO_LOGO");
-                    maybeContributePsOnlyToCloud(freqKHz, piCode, stationNameForLambda);
-                }
-            } catch (Exception e) {
-                Log.e(TAG, "Fatal network fetch error", e);
-            } finally {
-                removePending(cacheKey);
-            }
-        });
-    }
-
-    private String downloadAndSaveLogo(String urlString, int freqKHz, String rdsName) {
-        try {
-            ensureRadioLogosFolderExists();
-            Bitmap bitmap = com.bumptech.glide.Glide.with(mContext)
-                    .asBitmap()
-                    .load(urlString)
-                    .apply(new com.bumptech.glide.request.RequestOptions()
-                            .format(com.bumptech.glide.load.DecodeFormat.PREFER_RGB_565))
-                    .submit(300, 300)
-                    .get();
-
-            String fileName;
-            if (rdsName != null && !rdsName.isEmpty()) {
-                String sanitizedName = rdsName.replaceAll("[^a-zA-Z0-9]", "").toUpperCase(Locale.ROOT);
-                fileName = freqKHz + "_" + sanitizedName + ".png";
-            } else {
-                fileName = freqKHz + ".png";
-            }
-
-            File destFile = new File(getPreferredLogoDir(), fileName);
-            FileOutputStream out = new FileOutputStream(destFile);
-            bitmap.compress(Bitmap.CompressFormat.PNG, 100, out);
-            out.flush();
-            out.close();
-
-            MediaScannerConnection.scanFile(mContext, new String[]{destFile.getAbsolutePath()}, null, null);
-            return destFile.getAbsolutePath();
-        } catch (Exception e) {
-            Log.e(TAG, "downloadAndSaveLogo", e);
-            return null;
-        }
     }
 
     public String getLogoPath(int freqKHz, String rdsName) {
@@ -510,10 +293,6 @@ public class RadioRepository {
         }
 
         return null;
-    }
-
-    public void deleteExistingLogoFilesForFrequency(int freqKHz) {
-        // Preservación estricta de archivos: no se borran ficheros al desasignar logos.
     }
 
     public void removeCustomStationLogo(int freqKHz) {
@@ -580,230 +359,7 @@ public class RadioRepository {
         if (streamUrlStored != null && !streamUrlStored.trim().isEmpty()) {
             return streamUrlStored;
         }
-        if (isOfflineMode()) return null;
-
-        String customName = mPrefs.getString("CUSTOM_" + freqKHz, null);
-        String rdsPsName = mPrefs.getString("RDS_" + freqKHz, null);
-        String piCode = mPrefs.getString("PI_" + freqKHz, null);
-        String rootName = null;
-        if (useRoot && rootSource != null) {
-            rootName = rootSource.getRdsName(freqKHz);
-        }
-        String finalName = "";
-        if (customName != null && !customName.isEmpty()) {
-            finalName = customName;
-        } else if (rdsPsName != null && !rdsPsName.isEmpty()) {
-            finalName = rdsPsName;
-        } else if (rootName != null && !rootName.isEmpty()) {
-            finalName = rootName;
-        }
-        return querySupabaseForStreamUrl(freqKHz, finalName, piCode);
-    }
-
-    private String querySupabaseForStreamUrl(int freqKHz, String finalName, String piCode) {
-        int provider = mGlobalPrefs.getInt("pref_logo_provider", 0);
-        if (!(provider == 0 || provider == 2)) {
-            return null;
-        }
-        final long supabaseActivityStartMs = SystemClock.uptimeMillis();
-        try {
-            supabaseSource.notifyActivity(true);
-            String cName = mPrefs.getString("CUSTOM_" + freqKHz, null);
-            Call<List<SupabaseLogoResponse>> call = null;
-            String country = getCountryCode();
-            if (cName != null && !cName.isEmpty() && !SupabaseLogoSource.isNameGeneric(cName)) {
-                call = supabaseSource.getSupabaseApi().getLogosByName(supabaseSource.getApiKey(),
-                        "Bearer " + supabaseSource.getApiKey(), "ilike." + cName.trim(), "eq." + country, "*");
-            } else if (piCode != null && !piCode.isEmpty()) {
-                call = supabaseSource.getSupabaseApi().getLogosByPi(supabaseSource.getApiKey(),
-                        "Bearer " + supabaseSource.getApiKey(), "ilike." + piCode, "eq." + country, "*");
-            } else if (finalName != null && !SupabaseLogoSource.isNameGeneric(finalName)) {
-                call = supabaseSource.getSupabaseApi().getLogosByName(supabaseSource.getApiKey(),
-                        "Bearer " + supabaseSource.getApiKey(), "ilike." + finalName.trim(), "eq." + country, "*");
-            }
-            SupabaseLogoResponse supabaseData = null;
-            if (call != null) {
-                Response<List<SupabaseLogoResponse>> res = call.execute();
-                if (res.isSuccessful() && res.body() != null && !res.body().isEmpty()) {
-                    supabaseData = pickBestSupabaseRow(res.body(), freqKHz, finalName);
-                }
-            }
-            if (supabaseData != null) {
-                String streamUrlToSave = supabaseData.getStreamUrl() != null ? supabaseData.getStreamUrl() : "";
-                mPrefs.edit().putString("STREAM_" + freqKHz, streamUrlToSave).apply();
-                return streamUrlToSave.isEmpty() ? null : streamUrlToSave;
-            }
-            mPrefs.edit().putString("STREAM_" + freqKHz, "").apply();
-            return null;
-        } catch (Exception e) {
-            Log.e(TAG, "querySupabaseForStreamUrl", e);
-            return null;
-        } finally {
-            finishSupabaseActivityWithMinDuration(supabaseActivityStartMs);
-        }
-    }
-
-    private void finishSupabaseActivityWithMinDuration(long startUptimeMs) {
-        long elapsed = SystemClock.uptimeMillis() - startUptimeMs;
-        long delay = Math.max(0L, MIN_ACTIVITY_INDICATOR_MS - elapsed);
-        if (delay == 0L) {
-            supabaseSource.notifyActivity(false);
-            return;
-        }
-        mMainHandler.postDelayed(() -> {
-            try {
-                supabaseSource.notifyActivity(false);
-            } catch (Exception ignored) {}
-        }, delay);
-    }
-
-    private void fetchStreamUrlAsync(String cacheKey, int freqKHz, String finalName, String piCode, RadioStation station) {
-        if (freqKHz < 30000) return;
-        String streamCacheKey = cacheKey + "_STREAM";
-        if (!tryMarkPending(streamCacheKey)) return;
-
-        if (logoExecutor == null || logoExecutor.isShutdown()) {
-            removePending(streamCacheKey);
-            return;
-        }
-
-        final String stationNameForLambda = finalName;
-        logoExecutor.submit(() -> {
-            try {
-                String url = querySupabaseForStreamUrl(freqKHz, stationNameForLambda, piCode);
-                if (url != null && !url.isEmpty()) {
-                    station.setStreamUrl(url);
-                }
-            } catch (Exception e) {
-                Log.e(TAG, "Error fetching stream URL", e);
-            } finally {
-                removePending(streamCacheKey);
-            }
-        });
-    }
-
-    private SupabaseLogoResponse pickBestSupabaseRow(List<SupabaseLogoResponse> rows, int freqKHz, String psHint) {
-        if (rows == null || rows.isEmpty()) return null;
-        if (rows.size() == 1) return rows.get(0);
-        String hint = psHint != null ? psHint.trim() : "";
-        String hintNorm = hint.isEmpty() ? "" : hint.toUpperCase(Locale.ROOT);
-        SupabaseLogoResponse best = null;
-        long bestScore = Long.MAX_VALUE;
-        for (SupabaseLogoResponse row : rows) {
-            int fk = parseSupabaseFrequencyToKhz(row.getFrequency());
-            long dist = fk < 0 ? 50_000_000L : (long) Math.abs(fk - freqKHz);
-            if (!hintNorm.isEmpty()) {
-                String ps = row.getPsName() != null ? row.getPsName().trim() : "";
-                if (ps.toUpperCase(Locale.ROOT).equals(hintNorm)) {
-                    dist -= 10_000_000L;
-                }
-            }
-            if (best == null || dist < bestScore) {
-                bestScore = dist;
-                best = row;
-            }
-        }
-        return best != null ? best : rows.get(0);
-    }
-
-    private static int parseSupabaseFrequencyToKhz(String freqField) {
-        if (freqField == null) return -1;
-        String t = freqField.trim().replace(',', '.');
-        if (t.isEmpty()) return -1;
-        try {
-            double v = Double.parseDouble(t);
-            if (v >= 200.0) return (int) Math.round(v);
-            return (int) Math.round(v * 1000.0);
-        } catch (NumberFormatException e) {
-            return -1;
-        }
-    }
-
-    private void notifyPsSampleForCloudStability(int freqKHz, String piCode, String rdsName) {
-        synchronized (cloudPsStabilityLock) {
-            long now = SystemClock.elapsedRealtime();
-            String pi = piCode != null ? piCode.trim() : "";
-            String ps = rdsName != null ? rdsName.trim() : "";
-            if (freqKHz != cloudPsStableFreqKHz
-                    || !pi.equals(cloudPsStablePiNorm)
-                    || !ps.equals(cloudPsStablePsNorm)) {
-                cloudPsStableFreqKHz = freqKHz;
-                cloudPsStablePiNorm = pi;
-                cloudPsStablePsNorm = ps;
-                cloudPsStableSinceMs = now;
-            }
-        }
-    }
-
-    private boolean isPsStableForCloudContribution(int freqKHz, String piCode, String finalNameForUpsert) {
-        String fn = finalNameForUpsert != null ? finalNameForUpsert.trim() : "";
-        try {
-            String custom = mPrefs.getString("CUSTOM_" + freqKHz, null);
-            if (custom != null && !custom.trim().isEmpty() && fn.equals(custom.trim())) {
-                return true;
-            }
-        } catch (Exception ignored) {}
-        String pi = piCode != null ? piCode.trim() : "";
-        synchronized (cloudPsStabilityLock) {
-            long now = SystemClock.elapsedRealtime();
-            if (freqKHz != cloudPsStableFreqKHz
-                    || !pi.equals(cloudPsStablePiNorm)
-                    || !fn.equals(cloudPsStablePsNorm)) {
-                return false;
-            }
-            return now - cloudPsStableSinceMs >= CLOUD_PS_STABLE_MS;
-        }
-    }
-
-    private void maybeContributePsOnlyToCloud(int freqKHz, String piCode, String finalNameForUpsert) {
-        if (freqKHz < 30000) return;
-        boolean contribCloud = mGlobalPrefs.getBoolean("pref_cloud_contrib", true);
-        if (!contribCloud) return;
-        if (!mayContributeCloud()) return;
-
-        if (!isPsStableForCloudContribution(freqKHz, piCode, finalNameForUpsert)) return;
-        if (!SupabaseLogoSource.isAcceptableForCloudUpsert(piCode != null ? piCode : "",
-                finalNameForUpsert != null ? finalNameForUpsert : "")) {
-            return;
-        }
-
-        final String piNorm = (piCode != null) ? piCode.trim() : "";
-        final String psNorm = (finalNameForUpsert != null) ? finalNameForUpsert.trim() : "";
-        final String key = freqKHz + "|" + piNorm + "|" + psNorm.toUpperCase(Locale.ROOT);
-        final long now = SystemClock.elapsedRealtime();
-        Long last = cloudPsOnlyUpsertCache.get(key);
-        if (last != null && (now - last) < CLOUD_PS_ONLY_UPSERT_COOLDOWN_MS) return;
-        cloudPsOnlyUpsertCache.put(key, now);
-
-        if (logoExecutor == null || logoExecutor.isShutdown()) return;
-
-        logoExecutor.submit(() -> {
-            try {
-                supabaseSource.upsertLogoData(mContext, piCode, finalNameForUpsert, freqKHz, null, null);
-            } catch (Exception ignored) {}
-        });
-    }
-
-    private String getCountryCode() {
-        try {
-            return com.example.openradiofm.utils.CountryPrefs.getCountry(mContext);
-        } catch (Exception e) {
-            return "ES";
-        }
-    }
-
-    private boolean tryMarkPending(String key) {
-        synchronized (pendingRequests) {
-            if (pendingRequests.contains(key)) return false;
-            pendingRequests.add(key);
-            return true;
-        }
-    }
-
-    private void removePending(String key) {
-        synchronized (pendingRequests) {
-            pendingRequests.remove(key);
-        }
+        return null;
     }
 
     public void shutdown() {

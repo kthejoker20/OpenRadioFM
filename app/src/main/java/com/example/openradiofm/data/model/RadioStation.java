@@ -6,7 +6,7 @@ public class RadioStation {
     private String logoUrl; // e.g. "http://.../los40.png"
     private boolean isFavorite;
     private String pty; // e.g. "POP MUSIC"
-    private String streamUrl; // V16.2: URL de streaming (Supabase)
+    private String streamUrl; // saved stream address for the station
 
     public RadioStation(int freqKHz, String name) {
         this.freqKHz = freqKHz;
@@ -14,10 +14,6 @@ public class RadioStation {
         this.logoUrl = null;
         this.isFavorite = false;
         this.pty = null;
-    }
-
-    public int getFreqKHz() {
-        return freqKHz;
     }
 
     public String getName() {
@@ -32,16 +28,8 @@ public class RadioStation {
         return isFavorite;
     }
 
-    public void setName(String name) {
-        this.name = name;
-    }
-
     public void setLogoUrl(String logoUrl) {
         this.logoUrl = logoUrl;
-    }
-
-    public void setFavorite(boolean favorite) {
-        isFavorite = favorite;
     }
 
     public String getPty() {
@@ -60,7 +48,4 @@ public class RadioStation {
         this.streamUrl = streamUrl;
     }
 
-    public String getFreqLabel() {
-        return String.format("%.1f FM", freqKHz / 1000.0);
-    }
 }

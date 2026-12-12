@@ -62,17 +62,6 @@ public class MediaSessionManager {
         if (mMediaController == null) return;
     }
 
-    public void updateRds(String rdsText) {
-        // Source of truth: RadioMediaService. Mantener por compatibilidad.
-        if (mMediaController == null) return;
-    }
-
-    public void updatePlaybackState(int state) {
-        // En una radio, el estado suele ser siempre PLAYING o PAUSED(MUTE/OFF)
-        if (mMediaController == null) return;
-        // Lógica de estado simplificada para el sistema
-    }
-
     private final MediaBrowserCompat.ConnectionCallback mConnectionCallbacks =
             new MediaBrowserCompat.ConnectionCallback() {
                 @Override
@@ -83,8 +72,6 @@ public class MediaSessionManager {
                     mMediaController.registerCallback(mControllerCallback);
                     Log.d(TAG, "MediaSession Connected Successfully");
                 }
-
-
 
                 @Override
                 public void onConnectionSuspended() {

@@ -35,9 +35,6 @@ public class SkinCoordinator {
         if (mActivity.mPresetManager != null) {
             mActivity.mPresetManager.applyFonts(typeface);
         }
-        if (mActivity.mUiMediator.tvDigitalClock != null) {
-            mActivity.mUiMediator.tvDigitalClock.setTypeface(typeface);
-        }
     }
 
     /**
@@ -83,44 +80,13 @@ public class SkinCoordinator {
         mActivity.mLastSkinAppliedForBackground = skin;
     }
 
-    /**
-     * Color del reloj digital según skin activa (una sola fuente de verdad; antes duplicado
-     * al final de {@link #applySkin} y dentro de {@link #applyVisualStateForSkin}).
-     */
-    private void applyDigitalClockTextColor(ThemeManager tm, ThemeManager.Skin skin) {
-        TextView tvDigitalClock = mActivity.findViewById(R.id.tvDigitalClock);
-        if (tvDigitalClock == null) return;
-        if (skin == ThemeManager.Skin.NIGHT_MODE) {
-            tvDigitalClock.setTextColor(mActivity.getResources().getColor(R.color.night_blue_primary, null));
-            return;
-        }
-        boolean isLight = (tm != null && tm.getActiveSkin() == ThemeManager.Skin.CLEAR);
-        if (skin == ThemeManager.Skin.DAY_MODE) {
-            tvDigitalClock.setTextColor(Color.BLACK);
-        } else {
-            tvDigitalClock.setTextColor(isLight ? Color.BLACK : Color.WHITE);
-        }
-    }
-
     private void applyVisualStateForSkin(ThemeManager.Skin prevSkin, ThemeManager.Skin skin) {
         boolean isNight = (skin == ThemeManager.Skin.NIGHT_MODE);
         boolean isClear = (skin == ThemeManager.Skin.CLEAR);
         boolean isDay = (skin == ThemeManager.Skin.DAY_MODE);
 
-        try {
-            if (mActivity.isV3LayoutActive()) {
-                View v = mActivity.findViewById(R.id.ivMainLogo);
-                if (v instanceof ImageView) {
-                    MainActivity.setVisibilityIfChanged(v, View.GONE);
-                    ((ImageView) v).setImageDrawable(null);
-                }
-            }
-        } catch (Exception ignored) {}
-
         if (mActivity.mUiController != null) {
             mActivity.mUiController.applySkin(isNight);
-        } else if (mActivity.mIsSimpleLayout && mActivity.mSimpleLayoutManager != null) {
-            mActivity.mSimpleLayoutManager.applyColors(isNight);
         }
 
         // Undo the old skin's tint before applying the new one, so a direct Day <-> Night switch
@@ -149,7 +115,6 @@ public class SkinCoordinator {
         mActivity.updateDataActivityUI();
 
         try {
-            applyDigitalClockTextColor(mActivity.mThemeManager, skin);
         } catch (Exception ignored) {}
 
         try {

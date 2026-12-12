@@ -216,13 +216,6 @@ public class ControlPanelManager {
                     }, 50);
                 }
             });
-
-            btnLocDx.setOnLongClickListener(v -> {
-                if (v.isAttachedToWindow()) {
-                    mActivity.toggleLayoutMode();
-                }
-                return true;
-            });
         }
 
         // Extra Button 1 - Premium Settings / Android Settings

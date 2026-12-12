@@ -52,36 +52,6 @@ public class DeviceManager {
         this.mEngine = engine;
     }
 
-    public void setPollingExecutor(java.util.concurrent.ExecutorService executor) {
-        this.mPollingExecutor = executor;
-    }
-
-    /**
-     * Apaga la radio y cierra la aplicación (o minimiza, según motor).
-     * <ul>
-     *   <li>MTK8259/8667: {@code closeDevice()} (= CloseRadioCh + EnterMode(0)) y {@code finish()}.</li>
-     *   <li>K706 u otros: minimizar (modo B; finish puede provocar forceStopPackage en algunos launchers).</li>
-     * </ul>
-     */
-    public void powerOff() {
-        try {
-            if (mEngine != null && "MTK8259_8667".equals(mEngine.getEngineName())
-                    && mActivity instanceof MainActivity) {
-                ((MainActivity) mActivity).powerOffTopway8667();
-                return;
-            }
-        } catch (Exception e) {
-            Log.w(TAG, "Power Off(UI): branch 8667 falló, fallback minimize", e);
-        }
-        try {
-            Log.d(TAG, "Power Off(UI): minimizando app (sin cerrar Activity ni apagar HW)");
-            mActivity.moveTaskToBack(true);
-        } catch (Exception e) {
-            Log.e(TAG, "Power Off(UI): moveTaskToBack falló, usando finish()", e);
-            mActivity.finish();
-        }
-    }
-
     /**
      * Libera todos los recursos del sistema.
      * Debe llamarse desde onDestroy() de la Activity.

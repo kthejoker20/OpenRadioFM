@@ -120,34 +120,24 @@ public final class StereoPanel {
 
     // ---------------------------------------------------------------- panel and clock
 
-    private boolean isLayout2() {
-        return !mActivity.mIsV3 && !mActivity.mIsSimpleLayout;
-    }
-
     /** Updates the name/frequency box and the clock colour. Cheap: in-memory prefs and two views. */
     public void refresh() {
         View logo = mActivity.findViewById(R.id.ivMainLogo);
         View box = mActivity.findViewById(R.id.boxStationText);
         if (box == null || logo == null) return;
 
-        boolean on = isLayout2();
         // Scale rather than visibility: LogoManager sets the logo's visibility from many paths.
-        float scale = on ? 0f : 1f;
-        if (logo.getScaleX() != scale) {
-            logo.setScaleX(scale);
-            logo.setScaleY(scale);
+        if (logo.getScaleX() != 0f) {
+            logo.setScaleX(0f);
+            logo.setScaleY(0f);
         }
-        MainActivity.setVisibilityIfChanged(box, on ? View.VISIBLE : View.GONE);
+        MainActivity.setVisibilityIfChanged(box, View.VISIBLE);
 
         int freq = mActivity.mLastFreq;
         boolean am = mActivity.mCurrentBand >= 3;
-        Object stationLogo = (!on || am) ? null : StationPack.logoModel(mActivity.mRepository, freq);
+        Object stationLogo = am ? null : StationPack.logoModel(mActivity.mRepository, freq);
         // The station's logo shows only in the big background (the driver asked): the middle box keeps the number, centred.
         showMiddleLogo(null);
-        if (!on) {
-            if (mActivity.mLogoManager != null) mActivity.mLogoManager.setSongCover(null);
-            return;
-        }
 
         int color = textColor();
         TextView recent = mActivity.findViewById(R.id.btnRecent);
