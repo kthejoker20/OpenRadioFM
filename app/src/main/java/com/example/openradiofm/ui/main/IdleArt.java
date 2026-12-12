@@ -21,7 +21,7 @@ import com.example.openradiofm.R;
  * touched; the copy follows the art (a new song's cover) while it is up.
  */
 final class IdleArt {
-    static final long IDLE_MS = 10_000;
+    static final long IDLE_MS = 30_000;
     private static final long FADE_MS = 500, FOLLOW_MS = 1_000;
 
     private final MainActivity mActivity;

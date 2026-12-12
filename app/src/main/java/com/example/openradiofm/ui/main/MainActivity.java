@@ -290,7 +290,7 @@ public class MainActivity extends AppCompatActivity implements RadioUiHost {
     // V24.5: K706 Engineering & Hardware Automation
     K706EngineeringDialog mEngineeringDialog = null;
     int mLastFreq = -1;
-    /** Personal build: after 10 s without a touch, only the background art (IdleArt). */
+    /** Personal build: after 30 s without a touch, only the background art (IdleArt). */
     private final IdleArt mIdleArt = new IdleArt(this);
     /** Guardas de arranque (bootstrap MCU) y sintonía explícita; ver {@link StartupFreqPersistGuards}. */
     final StartupFreqPersistGuards mStartupFqGuards = new StartupFreqPersistGuards();
