@@ -25,6 +25,8 @@ final class IdleArt {
     static final String PREF_ENABLED = "pref_idle_art_enabled";
     static final String PREF_SECS = "pref_idle_art_secs";
     static final int DEFAULT_SECS = 30, MIN_SECS = 10, MAX_SECS = 300, STEP_SECS = 10;
+    /** Idle art brightness: brighter (75%) than the live background behind the menus. */
+    private static final float IDLE_ART_ALPHA = 0.75f;
     private static final long FADE_MS = 500, FOLLOW_MS = 1_000;
 
     private final MainActivity mActivity;
@@ -203,14 +205,16 @@ final class IdleArt {
             if (mLayer.getBackground() == null || copy != null) mLayer.setBackground(copy != null ? copy : new android.graphics.drawable.ColorDrawable(0xFF000000));
         }
         Drawable art = bg != null && bg.getVisibility() == View.VISIBLE ? bg.getDrawable() : null;
-        if (art == mCopiedFrom && mArt.getAlpha() == (bg != null ? bg.getAlpha() : 0f)) return;
+        // Idle: show the art brighter than behind the menus (the live background keeps its own, dimmer
+        // alpha, so returning to the menus looks unchanged).
+        if (art == mCopiedFrom && mArt.getAlpha() == IDLE_ART_ALPHA) return;
         mCopiedFrom = art;
         Drawable copy = art != null && art.getConstantState() != null ? art.getConstantState().newDrawable() : art;
         mArt.setImageDrawable(copy);
         if (bg != null) {
             mArt.setScaleType(bg.getScaleType());
-            mArt.setAlpha(bg.getAlpha());
             mArt.setColorFilter(bg.getColorFilter());
         }
+        mArt.setAlpha(IDLE_ART_ALPHA);
     }
 }
