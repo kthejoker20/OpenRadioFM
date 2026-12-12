@@ -25,7 +25,8 @@ public class HiddenRadioPlayer {
     private boolean mIsTpEnabled = false;
 
     private Object mRadioPlayerInstance;
-    private Listener mClientListener;
+    // #3: volatile + snapshotted in handleOnEvent() so a concurrent release() nulling it cannot NPE.
+    private volatile Listener mClientListener;
     /** Cache de clase BAND para evitar reflexión repetida. */
     private Class<?> mBandEnumClass;
 
@@ -59,6 +60,14 @@ public class HiddenRadioPlayer {
      *   y no lanza la app.
      */
     public boolean init() {
+        return init(true);
+    }
+
+    /**
+     * #4: [applyDefaultStereo] false on a reconnect/re-init so the user's current stereo/mono choice
+     * is not overwritten back to stereo. The engine re-applies the chosen mode itself afterwards.
+     */
+    public boolean init(boolean applyDefaultStereo) {
         try {
             Class<?> radioPlayerClass = Class.forName(CLASS_RADIO_PLAYER);
             Class<?> listenerInterface = Class.forName(CLASS_LISTENER);
@@ -78,6 +87,16 @@ public class HiddenRadioPlayer {
                     new InvocationHandler() {
                         @Override
                         public Object invoke(Object proxy, Method method, Object[] args) throws Throwable {
+                            // #2: answer Object's own methods instead of returning null (null from
+                            // equals/hashCode would misbehave; toString could NPE on the caller).
+                            if (method.getDeclaringClass() == Object.class) {
+                                switch (method.getName()) {
+                                    case "equals":   return proxy == (args != null ? args[0] : null);
+                                    case "hashCode": return System.identityHashCode(proxy);
+                                    case "toString": return "HiddenRadioPlayer$OnEventListenerProxy";
+                                    default:         return null;
+                                }
+                            }
                             if (method.getName().equals("onEvent")) {
                                 handleOnEvent(args);
                             }
@@ -89,10 +108,11 @@ public class HiddenRadioPlayer {
             registerMethod.invoke(mRadioPlayerInstance, proxyListener);
 
             Log.d(TAG, "Listener registrado con éxito.");
-            
-            // Recomendación PROBLEMA_STEREO.md: Forzar modo estéreo para habilitar auto-detección
-            setStereo(true);
-            
+
+            // Recomendación PROBLEMA_STEREO.md: Forzar modo estéreo para habilitar auto-detección.
+            // #4: only on the first init(); a reconnect passes false so it keeps the user's choice.
+            if (applyDefaultStereo) setStereo(true);
+
             return true;
 
         } catch (ClassNotFoundException e) {
@@ -367,13 +387,13 @@ public class HiddenRadioPlayer {
                 Object v = f.get(info);
                 if (v instanceof Integer) return (Integer) v;
             } catch (Exception ignored) {}
-            // Fallback: toString parse si existe “freq=xxxx”
+            // #1: Fallback parse the digits right after "mFreq=" — the old "first number in toString()"
+            // matched the "1" in "mUiBand=FM-1" and returned 1 kHz.
             String s = info.toString();
             if (s != null) {
-                String digits = s.replaceAll("[^0-9]", " ").trim().replaceAll("\\s+", " ");
-                if (!digits.isEmpty()) {
-                    String first = digits.split(" ")[0];
-                    try { return Integer.parseInt(first); } catch (Exception ignored) {}
+                java.util.regex.Matcher m = java.util.regex.Pattern.compile("mFreq=(\\d+)").matcher(s);
+                if (m.find()) {
+                    try { return Integer.parseInt(m.group(1)); } catch (Exception ignored) {}
                 }
             }
             return null;
@@ -447,45 +467,41 @@ public class HiddenRadioPlayer {
         if (args == null || args.length < 2)
             return;
 
+        // #3: snapshot once; release() can null mClientListener on another thread mid-method.
+        final Listener listener = mClientListener;
+        if (listener == null) return;
+
         try {
             int code = (Integer) args[0];
             Object arg2 = args[1];
 
             Log.d(TAG, "Event Recibido: " + code + " -> " + arg2);
 
-            if (mClientListener != null) {
-                String strDebug = (arg2 != null) ? arg2.toString() : "null";
-                mClientListener.onRawEvent(code, arg2, strDebug);
-            }
+            String strDebug = (arg2 != null) ? arg2.toString() : "null";
+            listener.onRawEvent(code, arg2, strDebug);
 
             // Mapeo basado en technical_docs (CHIP_RADIO_FM_FUNCIONES.md)
             if (code == EVENT_RT_MESSAGE || code == 41) { // 41 era el código anterior
                 if (arg2 instanceof String) {
-                    if (mClientListener != null)
-                        mClientListener.onRdsText((String) arg2);
+                    listener.onRdsText((String) arg2);
                 } else if (arg2 == null) {
-                    if (mClientListener != null)
-                        mClientListener.onRdsText("");
+                    listener.onRdsText("");
                 }
             }
 
             if (code == EVENT_PS_MESSAGE || code == 38) { // 38 era el código anterior
                 if (arg2 instanceof String) {
-                    if (mClientListener != null)
-                        mClientListener.onRdsName((String) arg2);
+                    listener.onRdsName((String) arg2);
                 } else if (arg2 == null) {
-                    if (mClientListener != null)
-                        mClientListener.onRdsName("");
+                    listener.onRdsName("");
                 }
             }
 
             if (code == EVENT_PTY_TYPE || code == 34) { // 0x22 = 34
                 if (arg2 instanceof String) {
-                    if (mClientListener != null)
-                        mClientListener.onRdsPty((String) arg2);
+                    listener.onRdsPty((String) arg2);
                 } else if (arg2 == null) {
-                    if (mClientListener != null)
-                        mClientListener.onRdsPty("");
+                    listener.onRdsPty("");
                 }
             }
 
@@ -497,7 +513,7 @@ public class HiddenRadioPlayer {
                     boolean tp = (state & 0x20) != 0;
                     if (tp != mIsTpEnabled) {
                         mIsTpEnabled = tp;
-                        if (mClientListener != null) mClientListener.onRdsAfTaStatus(mIsAfEnabled, mIsTaEnabled, mIsTpEnabled);
+                        listener.onRdsAfTaStatus(mIsAfEnabled, mIsTaEnabled, mIsTpEnabled);
                     }
                 }
             }

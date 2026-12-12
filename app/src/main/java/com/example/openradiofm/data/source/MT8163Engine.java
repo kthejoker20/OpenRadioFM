@@ -68,6 +68,18 @@ public class MT8163Engine implements RadioEngine {
      * o la recuperación AIDL fuercen desmuteo mientras el usuario mantiene la radio silenciada (p. ej. tras inject OEM).
      */
     private volatile boolean mRadioMuteDesired = false;
+    /** #1: guards RtHold/RtStitch and sChipRt/sStitchedRt/mRtHoldFreq — touched from Binder threads,
+     * MT8163-FreqPoll and the main thread. */
+    private final Object mRtLock = new Object();
+    /** #5: the user's stereo/mono choice, re-applied after a reconnect instead of forcing stereo on. */
+    private volatile boolean mUserStereoDesired = true;
+    /** #4: the one AIDL callback instance, kept in a field so release() can unregister it. */
+    private final IRadioCallBack.Stub mAidlCallback = new IRadioCallBack.Stub() {
+        @Override
+        public void onEvent(int code, String data) {
+            handleAidlCallback(code, data);
+        }
+    };
     /** Última banda UI (0=FM1,1=FM2,2=FM3,3=AM1) cuando vamos por RadioPlayer. */
     private int mLastUiBand = 0;
     
@@ -104,6 +116,7 @@ public class MT8163Engine implements RadioEngine {
     private final Runnable mDeferredBinderRecoveryRunnable = new Runnable() {
         @Override
         public void run() {
+            if (mReleased) return; // #4: engine torn down; don't touch a released service/audio
             if (mIsOnlineStreamingActive) return;
             if (mService == null) return;
             try {
@@ -330,14 +343,9 @@ public class MT8163Engine implements RadioEngine {
             mBound = true;
             Log.d(TAG, "Servicio HCN conectado: " + name);
 
-            // Registrar callback AIDL
+            // Registrar callback AIDL (#4: single shared instance so release() can unregister it)
             try {
-                mService.registerRadioCallback(new IRadioCallBack.Stub() {
-                    @Override
-                    public void onEvent(int code, String data) {
-                        handleAidlCallback(code, data);
-                    }
-                });
+                mService.registerRadioCallback(mAidlCallback);
 
                 // Sincronía inicial de banda (8581a/HCN): algunos firmwares “viven” en FM2/FM3 pero el AIDL
                 // devuelve banda poco fiable. Tomamos la banda real desde RadioPlayer oculto y la persistimos.
@@ -357,9 +365,13 @@ public class MT8163Engine implements RadioEngine {
                         mService.requestPlayAudio();
                     }
                     
-                    // V21.3: Re-inicializar canal RDS para evitar referencias a proceso muerto
+                    // V21.3: Re-inicializar canal RDS para evitar referencias a proceso muerto.
+                    // #5: init(false) keeps the user's stereo/mono choice; re-apply it and the US AF/TA-off.
                     if (mHiddenPlayer != null) {
-                        mHiddenPlayer.init();
+                        mHiddenPlayer.init(false);
+                        mHiddenPlayer.setStereo(mUserStereoDesired);
+                        mHiddenPlayer.setAF(false);
+                        mHiddenPlayer.setTA(false);
                         if (!mRadioMuteDesired) {
                             mHiddenPlayer.setMute(false);
                         }
@@ -437,8 +449,9 @@ public class MT8163Engine implements RadioEngine {
             Log.d(TAG, "init(): omitido (motor ya inicializado; evita doble bind/HiddenRadioPlayer)");
             return true;
         }
-        mContext = context;
+        mContext = context != null ? context.getApplicationContext() : null; // #9: no Activity leak
         mReleased = false;
+        mDeferAidlRequestPlayAudioAfterStream = false; // #4: clear any stale post-stream defer on init
 
         // Banda UI coherente con MainActivity (presets P*_B<band>). IRadioServiceAPI.getCurrentBand()
         // en muchos firmwares HCN devuelve siempre 0; sin caché, StatusRefreshCoordinator pisaba mCurrentBand.
@@ -470,15 +483,15 @@ public class MT8163Engine implements RadioEngine {
             }
         } else if (mExternalService) {
             // Si el servicio es externo, registrar el callback de todas formas
-            try {
-                mService.registerRadioCallback(new IRadioCallBack.Stub() {
-                    @Override
-                    public void onEvent(int code, String data) {
-                        handleAidlCallback(code, data);
-                    }
-                });
-            } catch (RemoteException e) {
-                Log.e(TAG, "Error registrando callback AIDL externo", e);
+            // #7: guard against a null external service before registering.
+            if (mService != null) {
+                try {
+                    mService.registerRadioCallback(mAidlCallback);
+                } catch (RemoteException e) {
+                    Log.e(TAG, "Error registrando callback AIDL externo", e);
+                }
+            } else {
+                Log.w(TAG, "init(): mExternalService pero mService es null; no se registra callback");
             }
         } else {
             Log.i(TAG, "MT8163: pref_mt8163_mcu_direct=true -> omitiendo bind a com.hcn.autoradio");
@@ -488,14 +501,22 @@ public class MT8163Engine implements RadioEngine {
         mHiddenPlayer = new HiddenRadioPlayer(new HiddenRadioPlayer.Listener() {
             @Override
             public void onRdsText(String text) {
-                sChipRt = text == null || mIsOnlineStreamingActive ? "" : text; // personal build: as the chip has it now, holes and all
-                com.example.openradiofm.ui.main.Forensics.logChange("in-rt-hidden", "RDS-IN", "RT from radio chip [" + text + "]" + (mIsOnlineStreamingActive ? " (dropped: streaming)" : ""));
+                final boolean streaming = mIsOnlineStreamingActive;
+                com.example.openradiofm.ui.main.Forensics.logChange("in-rt-hidden", "RDS-IN", "RT from radio chip [" + text + "]" + (streaming ? " (dropped: streaming)" : ""));
                 // Personal build: while the internet stream plays, the song comes from the stream (it runs
                 // 30-60 s behind FM); FM's radio text would show the next song early and flip back.
-                if (mIsOnlineStreamingActive) return;
-                // Personal build: holes filled from the pieces this station sent before (RtStitch).
-                String stitched = mRtStitch.feed(text, android.os.SystemClock.elapsedRealtime());
-                sStitchedRt = mRtStitch.best();
+                if (streaming) {
+                    synchronized (mRtLock) { sChipRt = ""; } // #1
+                    return;
+                }
+                // #1: sChipRt/sStitchedRt/RtStitch touched from several threads; keep the feed atomic.
+                final String stitched;
+                synchronized (mRtLock) {
+                    sChipRt = text == null ? "" : text; // personal build: as the chip has it now, holes and all
+                    // Personal build: holes filled from the pieces this station sent before (RtStitch).
+                    stitched = mRtStitch.feed(text, android.os.SystemClock.elapsedRealtime());
+                    sStitchedRt = mRtStitch.best();
+                }
                 if (stitched != null && !stitched.equals(text)) {
                     com.example.openradiofm.ui.main.Forensics.log("RDS-IN", "RT pieced together [" + stitched + "]");
                 }
@@ -601,13 +622,15 @@ public class MT8163Engine implements RadioEngine {
         // FIX: resetear DESPUÉS de switchToAndroidAudio() (que llama setMute(true)); si no, el flag
         // quedaba en true y en un re-init de la misma instancia switchToFmAudio() se saltaba → FM muda.
         mRadioMuteDesired = false;
-        
-        if (mPollingRunnable != null && mPollingHandler != null) {
-            mPollingHandler.removeCallbacks(mPollingRunnable);
-        }
+        mDeferAidlRequestPlayAudioAfterStream = false; // #4: no stale post-stream defer after release
+
+        // #1: stop any pending RT "held still" pass from firing into a torn-down callback.
+        mRtHandler.removeCallbacks(mRtDue);
+
+        // #4: cancel every polling-thread callback AND delayed lambda (setMute()/switchBand() post
+        // their own), not just the three named runnables.
         if (mPollingHandler != null) {
-            mPollingHandler.removeCallbacks(mReconnectRunnable);
-            mPollingHandler.removeCallbacks(mReconnectDoBindRunnable);
+            mPollingHandler.removeCallbacksAndMessages(null);
         }
         if (mPollingThread != null) {
             try {
@@ -619,6 +642,10 @@ public class MT8163Engine implements RadioEngine {
         if (mHiddenPlayer != null) {
             mHiddenPlayer.release();
             mHiddenPlayer = null;
+        }
+        // #4: unregister the AIDL callback before unbinding so the service drops its reference to us.
+        if (mService != null) {
+            try { mService.unRegisterRadioCallback(mAidlCallback); } catch (Exception ignored) {}
         }
         // #2: unbind whenever we ever registered a binding, not only when currently connected.
         // onServiceDisconnected/handleDeadService clear mBound but leave the ServiceConnection
@@ -706,6 +733,9 @@ public class MT8163Engine implements RadioEngine {
     @Override
     public void tune(int freqKhz) {
         com.example.openradiofm.ui.main.DeepForensics.asked("tune " + com.example.openradiofm.ui.main.DeepForensics.freqText(freqKhz));
+        // #3: snapshot BEFORE resetRdsUI(): the RDS callback it fires can call getCurrentFreq() and
+        // handleDeadService() nulls mService before we reach gotoFreq (reentrancy).
+        final IRadioServiceAPI svc = mService;
         resetRdsUI();
         if (mPreferDirectRadioPlayer && mHiddenPlayer != null) {
             boolean ok = mHiddenPlayer.tune(freqKhz);
@@ -714,9 +744,6 @@ public class MT8163Engine implements RadioEngine {
                 return;
             }
         }
-        // Snapshot antes de resetRdsUI(): el callback RDS puede llamar getCurrentFreq() y
-        // handleDeadService() deja mService=null antes de llegar a gotoFreq (reentrada).
-        IRadioServiceAPI svc = mService;
         if (svc == null) return;
         try {
             svc.gotoFreq(freqKhz);
@@ -735,18 +762,28 @@ public class MT8163Engine implements RadioEngine {
     private final Runnable mRtDue = this::rtDue;
 
     private void offerRt(String source, String text) {
-        String pass = mRtHold.offer(source, text, android.os.SystemClock.elapsedRealtime());
+        // #1: RtHold is touched from Binder/poll/main threads — serialize on mRtLock. The callback
+        // (passRt) runs outside the lock to avoid holding it across UI work.
+        final String pass;
+        synchronized (mRtLock) {
+            pass = mRtHold.offer(source, text, android.os.SystemClock.elapsedRealtime());
+        }
         if (pass != null) passRt(pass, source);
         mRtHandler.removeCallbacks(mRtDue);
         mRtHandler.postDelayed(mRtDue, RtHold.WHOLE_MS + 100);
     }
 
     private void rtDue() {
-        String pass = mRtHold.due(android.os.SystemClock.elapsedRealtime());
+        final String pass;
+        final boolean waiting;
+        synchronized (mRtLock) {
+            pass = mRtHold.due(android.os.SystemClock.elapsedRealtime());
+            waiting = mRtHold.waiting();
+        }
         if (pass != null) passRt(pass, "held still");
         // Texts with holes or scraps wait longer: look again until they are passed on or replaced.
         mRtHandler.removeCallbacks(mRtDue);
-        if (mRtHold.waiting()) mRtHandler.postDelayed(mRtDue, 1_000);
+        if (waiting) mRtHandler.postDelayed(mRtDue, 1_000);
     }
 
     private void passRt(String text, String why) {
@@ -765,10 +802,13 @@ public class MT8163Engine implements RadioEngine {
     private final RtStitch mRtStitch = new RtStitch();
 
     private void resetRdsUI() {
-        sChipRt = "";
-        sStitchedRt = "";
-        mRtStitch.reset();
-        mRtHold.reset();
+        synchronized (mRtLock) { // #1
+            sChipRt = "";
+            sStitchedRt = "";
+            mRtStitch.reset();
+            mRtHold.reset();
+        }
+        mRtHandler.removeCallbacks(mRtDue); // #1: drop a pending "held still" from the old station
         com.example.openradiofm.ui.main.Forensics.log("RDS-IN", "station text cleared (tune/reset)");
         if (mCallback != null) {
             mCallback.onRdsName("");
@@ -803,7 +843,10 @@ public class MT8163Engine implements RadioEngine {
                 int f = freqKhz.getAsInt();
                 if (f > 0 && f != mLastPolledFreq) {
                     mLastPolledFreq = f;
-                    if (f != mRtHoldFreq) { mRtHoldFreq = f; mRtHold.reset(); mRtStitch.reset(); sStitchedRt = ""; }
+                    synchronized (mRtLock) { // #1
+                        // #2: also clear sChipRt on a passive freq change, like sStitchedRt.
+                        if (f != mRtHoldFreq) { mRtHoldFreq = f; mRtHold.reset(); mRtStitch.reset(); sStitchedRt = ""; sChipRt = ""; }
+                    }
                     if (mCallback != null) {
                         mCallback.onFrequencyChanged(f);
                     }
@@ -1007,8 +1050,14 @@ public class MT8163Engine implements RadioEngine {
         }
         String cur = mHiddenPlayer.getUiBandName();
         boolean am = target >= 3;
-        String name = am ? (mHiddenPlayer.hasBand("AM1") ? "AM1" : mHiddenPlayer.hasBand("AM") ? "AM" : null)
-                : target == 1 ? "FM2" : target == 2 ? "FM3" : "FM1";
+        String name;
+        if (am) {
+            // #8: keep AM2 (band 4) when the stereo has a separate AM2 band, instead of collapsing to AM1.
+            if (target == 4 && mHiddenPlayer.hasBand("AM2")) name = "AM2";
+            else name = mHiddenPlayer.hasBand("AM1") ? "AM1" : mHiddenPlayer.hasBand("AM") ? "AM" : null;
+        } else {
+            name = target == 1 ? "FM2" : target == 2 ? "FM3" : "FM1";
+        }
         if (name == null || !mHiddenPlayer.hasBand(name)) {
             com.example.openradiofm.ui.main.Forensics.log("BAND", why + ": the stereo has no " + (am ? "AM" : name) + " band");
             return false;
@@ -1026,9 +1075,14 @@ public class MT8163Engine implements RadioEngine {
         com.example.openradiofm.ui.main.Forensics.log("BAND", why + ": " + cur + " (" + now + " kHz) -> " + name + " on " + freq
                 + " kHz" + (ok ? "" : " refused"));
         if (!ok) return false;
-        mLastUiBand = am ? 3 : target;
+        mLastUiBand = am ? ("AM2".equals(name) ? 4 : 3) : target; // #8: preserve the AM2 index
         if (p != null) p.edit().putInt("pref_last_band", mLastUiBand).apply();
-        if (freq != now) resetRdsUI();
+        if (freq != now) {
+            // #8: adopt the new frequency now so the short poll loop does not see a change and reset RDS a 2nd time.
+            mLastPolledFreq = freq;
+            synchronized (mRtLock) { mRtHoldFreq = freq; }
+            resetRdsUI();
+        }
         if (mCallback != null) {
             mCallback.onBandChanged(mLastUiBand);
             if (freq != now) mCallback.onFrequencyChanged(freq);
@@ -1111,6 +1165,7 @@ public class MT8163Engine implements RadioEngine {
 
     @Override
     public void setStereo(boolean enable) {
+        mUserStereoDesired = enable; // #5: remembered so a reconnect re-applies the user's choice
         if (mHiddenPlayer != null) mHiddenPlayer.setStereo(enable);
     }
 
@@ -1159,8 +1214,10 @@ public class MT8163Engine implements RadioEngine {
 
         // Extra: algunos firmwares solo aplican mute correctamente si el routing FM está activo.
         // Reforzar el estado base del HAL sin tocar audio focus ni forzar requestPlayAudio.
+        // #6: skip while streaming (the stream owns audio) or after release() (FM route is being torn
+        // down) — re-asserting fm_radio_on=1 there fought the stream / revived FM audio with no UI.
         try {
-            if (mAudioManager != null) {
+            if (mAudioManager != null && !mIsOnlineStreamingActive && !mReleased) {
                 mAudioManager.setParameters("fm_radio_on=1");
             }
         } catch (Exception ignored) {}
@@ -1574,13 +1631,17 @@ public class MT8163Engine implements RadioEngine {
      * Traduce callbacks del servicio AIDL (HCN nativo) a RadioEngineCallback.
      */
     private void handleAidlCallback(int code, String data) {
+        if (mReleased) return; // #4: callback arriving after teardown
         if (mCallback == null) return;
 
         switch (code) {
             case 100:
                 try {
                     int f = Integer.parseInt(data);
-                    if (f != mRtHoldFreq) { mRtHoldFreq = f; mRtHold.reset(); mRtStitch.reset(); sStitchedRt = ""; }
+                    synchronized (mRtLock) { // #1
+                        // #2: also clear sChipRt on a passive freq change, like sStitchedRt.
+                        if (f != mRtHoldFreq) { mRtHoldFreq = f; mRtHold.reset(); mRtStitch.reset(); sStitchedRt = ""; sChipRt = ""; }
+                    }
                     mCallback.onFrequencyChanged(f);
                 }
                 catch (NumberFormatException ignored) {}
@@ -1649,7 +1710,10 @@ public class MT8163Engine implements RadioEngine {
             if (s.contains("2")) return 1;
             return 0;
         }
-        if (s.startsWith("AM")) return 3;
+        if (s.startsWith("AM")) {
+            if (s.contains("2")) return 4; // #8: AM2 as band 4, consistent with switchBand/readAppBandIndex
+            return 3;
+        }
         return -1;
     }
 
