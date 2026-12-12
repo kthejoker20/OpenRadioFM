@@ -1,3 +1,6 @@
+import java.util.Locale
+import java.text.SimpleDateFormat
+import java.util.Date
 import java.io.File
 import java.util.Properties
 
@@ -20,6 +23,17 @@ fun releaseStoreFile(): File? {
     return if (f.isFile) f else null
 }
 
+// Personal build: the debug log names the exact build it came from.
+val gitCommit: String = try {
+    providers.exec {
+        commandLine("git", "describe", "--always", "--dirty")
+        isIgnoreExitValue = true
+    }.standardOutput.asText.get().trim().ifEmpty { "unknown" }
+} catch (e: Exception) {
+    "unknown"
+}
+val buildTime: String = SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.US).format(Date())
+
 android {
     namespace = "com.example.openradiofm"
     compileSdk = 35
@@ -32,6 +46,9 @@ android {
         versionName = "5.8"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+
+        buildConfigField("String", "GIT_COMMIT", "\"$gitCommit\"")
+        buildConfigField("String", "BUILD_TIME", "\"$buildTime\"")
     }
 
     // V4.7: Configuraciones de firma recomendadas para distribución en radios chinas.

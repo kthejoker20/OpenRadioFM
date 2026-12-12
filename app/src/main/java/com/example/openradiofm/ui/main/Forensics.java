@@ -48,6 +48,23 @@ public final class Forensics {
         if (context == null) return;
         sApp = context.getApplicationContext();
         ENABLED = sApp.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getBoolean(KEY, false);
+        if (sDir == null) sDir = defaultDir(sApp);
+    }
+
+    /**
+     * Personal build: the same folder the screen uses (/sdcard/RadioLogos, else the app's own), so the
+     * service logs too when it runs without the screen.
+     */
+    private static File defaultDir(Context c) {
+        File legacy = new File("/sdcard/RadioLogos/");
+        try {
+            if ((legacy.exists() || legacy.mkdirs()) && legacy.canWrite()) return legacy;
+        } catch (Exception ignored) {
+        }
+        File ext = c.getExternalFilesDir(null);
+        File app = new File(ext != null ? ext : c.getFilesDir(), "RadioLogos");
+        try { app.mkdirs(); } catch (Exception ignored) {}
+        return app;
     }
 
     /** The power button: turns the debug logs on or off and remembers it. */
@@ -62,6 +79,7 @@ public final class Forensics {
             log("APP", "debug log switched on | net " + net());
         }
         else {
+            DeepForensics.stop();
             // Personal build: switched off, the file is finished and closed, so a copy of it (an upload
             // to Drive) reads the whole of it; one made while the file was open came back with junk.
             final File dir = sDir;
@@ -98,11 +116,20 @@ public final class Forensics {
     public static void init(Context context, File dir) {
         if (context != null) sApp = context.getApplicationContext();
         if (dir != null) sDir = dir;
-        if (!ENABLED) return;
-        if (sAppLogStarted || dir == null) return;
+        if (!ENABLED || sDir == null) return;
+        DeepForensics.start(sApp);
+        if (sAppLogStarted) return;
         sAppLogStarted = true;
         catchCrashes();
         copyAppWarnings();
+    }
+
+    /** Personal build: everything written so far onto storage now (the stereo is shutting down). */
+    static void flushNow() {
+        try {
+            IO.submit(Forensics::sync).get(2, java.util.concurrent.TimeUnit.SECONDS);
+        } catch (Exception ignored) {
+        }
     }
 
     /** A crash: written at once (the process is about to end), then Android handles it as before. */

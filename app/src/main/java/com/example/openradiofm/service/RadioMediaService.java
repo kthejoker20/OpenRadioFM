@@ -410,6 +410,8 @@ public class RadioMediaService extends MediaBrowserServiceCompat {
         sInstance = this; // personal build: CarLink's "status" request reaches a running service only
         super.onCreate();
         com.example.openradiofm.ui.main.Forensics.load(this); // personal build: the debug log switch (power button)
+        com.example.openradiofm.ui.main.Forensics.init(this, null); // logs even when only the service runs
+        com.example.openradiofm.ui.main.DeepForensics.life("RadioMediaService", "created");
         com.example.openradiofm.ui.main.CoverNet.install(this); // personal build: covers download IPv4 first
         mMainHandler.postDelayed(mNpPickTick, PICK_TICK_MS); // personal build: the song picker (same rules as the screen)
         com.example.openradiofm.ui.main.OutsideTemp.listen(this); // keep catching it while the radio plays in the background
@@ -583,12 +585,14 @@ public class RadioMediaService extends MediaBrowserServiceCompat {
             @Override
             public void onPlay() {
                 Log.i(TAG, "MediaSession.onPlay()");
+                com.example.openradiofm.ui.main.DeepForensics.button("media session: play");
                 handlePlay();
             }
 
             @Override
             public void onPause() {
                 Log.i(TAG, "MediaSession.onPause()");
+                com.example.openradiofm.ui.main.DeepForensics.button("media session: pause");
                 handlePause();
             }
 
@@ -618,6 +622,7 @@ public class RadioMediaService extends MediaBrowserServiceCompat {
             @Override
             public boolean onMediaButtonEvent(Intent mediaButtonIntent) {
                 KeyEvent ke = extractMediaKeyEvent(mediaButtonIntent);
+                com.example.openradiofm.ui.main.DeepForensics.key("media session key", ke);
                 try {
                     Log.i(TAG, "MediaSession.onMediaButtonEvent action=" + (mediaButtonIntent != null ? mediaButtonIntent.getAction() : "null")
                             + " key=" + (ke != null ? (ke.getKeyCode() + "/" + ke.getAction()) : "null")
@@ -664,6 +669,7 @@ public class RadioMediaService extends MediaBrowserServiceCompat {
 
             @Override
             public void onPlayFromMediaId(String mediaId, Bundle extras) {
+                com.example.openradiofm.ui.main.DeepForensics.button("picked from Android Auto / launcher list: " + mediaId);
                 try {
                     int freq = parseFreqFromMediaId(mediaId);
                     if (freq > 0 && mEngine != null) {
@@ -700,6 +706,12 @@ public class RadioMediaService extends MediaBrowserServiceCompat {
 
     @Override
     public int onStartCommand(Intent intent, int flags, int startId) {
+        com.example.openradiofm.ui.main.DeepForensics.life("RadioMediaService", "start request: " + (intent == null ? "restart by Android (no intent)" : intent.getAction())
+                + ((flags & START_FLAG_REDELIVERY) != 0 ? " (redelivered)" : "") + ((flags & START_FLAG_RETRY) != 0 ? " (retry)" : ""));
+        if (intent != null) {
+            android.view.KeyEvent fk = intent.getParcelableExtra(Intent.EXTRA_KEY_EVENT);
+            if (fk != null) com.example.openradiofm.ui.main.DeepForensics.key("media key to service", fk);
+        }
         try {
             android.view.KeyEvent ke = intent != null ? intent.getParcelableExtra(Intent.EXTRA_KEY_EVENT) : null;
             Log.i(TAG, "onStartCommand action=" + (intent != null ? intent.getAction() : "null")
@@ -910,6 +922,7 @@ public class RadioMediaService extends MediaBrowserServiceCompat {
                     if (mSessionController != null) {
                         mSessionController.onFrequencyChanged(freqKhz);
                     }
+                    com.example.openradiofm.ui.main.DeepForensics.freq(freqKhz);
                     // Personal build: a new station's stereo and RDS are not known yet (signal estimate).
                     mNpStereo = null;
                     mNpRdsAt = 0L;
@@ -930,6 +943,7 @@ public class RadioMediaService extends MediaBrowserServiceCompat {
                         mSessionController.onStereoChanged(stereo);
                     }
                     mNpStereo = stereo;
+                    com.example.openradiofm.ui.main.DeepForensics.stereo(stereo);
                     emitNowPlaying();
                 }
 
@@ -942,6 +956,7 @@ public class RadioMediaService extends MediaBrowserServiceCompat {
                         mSessionController.onRdsName(name);
                     }
                     if (name != null && !name.trim().isEmpty()) mNpRdsAt = android.os.SystemClock.elapsedRealtime();
+                    com.example.openradiofm.ui.main.DeepForensics.name(name);
                     updateMetadataFromPrefs(getLiveFreqKhzOrDefault(0));
                 }
 
@@ -950,6 +965,7 @@ public class RadioMediaService extends MediaBrowserServiceCompat {
                     // Personal build: the text the station sends now, for the song lookup (never the one
                     // saved from the last visit).
                     mNpLiveRt = text == null ? "" : text.trim();
+                    com.example.openradiofm.ui.main.DeepForensics.text(text);
                     mNpLiveRtFreq = getLiveFreqKhzOrDefault(0);
                     persistRtForCurrentFreq(text);
                     if (text != null && !text.trim().isEmpty()) mNpRdsAt = android.os.SystemClock.elapsedRealtime();
@@ -1010,6 +1026,7 @@ public class RadioMediaService extends MediaBrowserServiceCompat {
                     }
                     mNpRealSignal = true;
                     int bars = signalBars(rssi);
+                    com.example.openradiofm.ui.main.DeepForensics.bars(bars, true, "rssi " + rssi + " snr " + snr);
                     if (bars != mNpSignalBars) {
                         mNpSignalBars = bars;
                         emitNowPlaying();
@@ -1018,6 +1035,7 @@ public class RadioMediaService extends MediaBrowserServiceCompat {
 
                 @Override
                 public void onHwAutomationEvent(int type, boolean active) {
+                    com.example.openradiofm.ui.main.Forensics.log("POWER", (type == 125 ? "ACC (ignition)" : "stereo hardware event " + type) + (active ? " ON" : " OFF"));
                     if (mSessionController == null) return;
                     if (type == 125) { // ACC
                         mSessionController.onAccChanged(active);
@@ -1242,6 +1260,7 @@ public class RadioMediaService extends MediaBrowserServiceCompat {
 
     private void handleSteeringSkip(int direction) {
         if (direction == 0) return;
+        com.example.openradiofm.ui.main.DeepForensics.button("steering/media " + (direction > 0 ? "NEXT" : "PREV") + " -> " + (usePresetModeForSteering() ? "next preset" : "seek"));
         try {
             boolean presetMode = usePresetModeForSteering();
             if (mEngine != null) {
@@ -1617,6 +1636,7 @@ public class RadioMediaService extends MediaBrowserServiceCompat {
             byte[] logo = mNpLogoPng;
             if (logo != null) i.putExtra("logo", logo);
             i.putExtra("signal", mNpRealSignal ? mNpSignalBars : estimatedSignalBars());
+            if (!mNpRealSignal) com.example.openradiofm.ui.main.DeepForensics.bars(estimatedSignalBars(), false, "from stereo " + mNpStereo + " and RDS");
             i.putExtra("playing", mIsPlaying);
             putNowPlayingPresets(i);
             i.setFlags(Intent.FLAG_INCLUDE_STOPPED_PACKAGES);
@@ -3213,7 +3233,26 @@ public class RadioMediaService extends MediaBrowserServiceCompat {
     }
 
     @Override
+    public void onTaskRemoved(Intent rootIntent) {
+        com.example.openradiofm.ui.main.DeepForensics.life("RadioMediaService", "app swiped away from recents");
+        super.onTaskRemoved(rootIntent);
+    }
+
+    @Override
+    public void onTrimMemory(int level) {
+        com.example.openradiofm.ui.main.DeepForensics.trimMemory("RadioMediaService", level);
+        super.onTrimMemory(level);
+    }
+
+    @Override
+    public void onLowMemory() {
+        com.example.openradiofm.ui.main.DeepForensics.life("RadioMediaService", "Android says memory is LOW | " + com.example.openradiofm.ui.main.DeepForensics.memory());
+        super.onLowMemory();
+    }
+
+    @Override
     public void onDestroy() {
+        com.example.openradiofm.ui.main.DeepForensics.life("RadioMediaService", "destroyed");
         if (sInstance == this) sInstance = null;
         mMainHandler.removeCallbacks(mNpPickTick);
         unregisterK706UtilEventKeyBridgeIfNeeded();

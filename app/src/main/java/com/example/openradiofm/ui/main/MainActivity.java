@@ -971,6 +971,7 @@ public class MainActivity extends AppCompatActivity implements RadioUiHost {
         @Override
         public void onEngineReady(RadioEngine engine) {
             mEngine = engine;
+            try { DeepForensics.engine(engine != null ? engine.getEngineName() : "none"); } catch (Exception ignored) {}
             // Si RadioMediaService ya registr├│ callback en el motor compartido (QS6/K706), combinar (no perder metadata Auto).
             com.example.openradiofm.data.source.RadioEngineCallback existingCb = null;
             if (mEngine instanceof com.example.openradiofm.data.source.QS6Engine) {
@@ -2731,6 +2732,7 @@ public class MainActivity extends AppCompatActivity implements RadioUiHost {
      */
     @Override
     public boolean onKeyDown(int keyCode, android.view.KeyEvent event) {
+        DeepForensics.key("key on the radio screen", event);
         // K706: salir con BACK debe minimizar en vez de cerrar.
         // Si la Activity termina (finish), el launcher puede ejecutar forceStopPackage()
         // y se pierde el control del widget genérico de música.

@@ -666,6 +666,7 @@ public class MT8163Engine implements RadioEngine {
 
     @Override
     public void setBand(int band) {
+        com.example.openradiofm.ui.main.DeepForensics.asked("band " + band);
         // No hay setBand AIDL fiable en todos los firmwares. En ROMs HCN/8581a la UI band real
         // suele depender de RadioPlayer (oculto). Para que FM1 funcione igual que FM2/FM3,
         // intentamos fijar la banda real con HiddenRadioPlayer si está disponible.
@@ -692,6 +693,7 @@ public class MT8163Engine implements RadioEngine {
 
     @Override
     public void tune(int freqKhz) {
+        com.example.openradiofm.ui.main.DeepForensics.asked("tune " + com.example.openradiofm.ui.main.DeepForensics.freqText(freqKhz));
         resetRdsUI();
         if (mPreferDirectRadioPlayer && mHiddenPlayer != null) {
             boolean ok = mHiddenPlayer.tune(freqKhz);
@@ -858,6 +860,7 @@ public class MT8163Engine implements RadioEngine {
     
     @Override
     public void seekUp() {
+        com.example.openradiofm.ui.main.DeepForensics.asked("seek up");
         resetRdsUI();
         if (mPreferDirectRadioPlayer && mHiddenPlayer != null) {
             // Misma convención que MT8163TunerAdapter / firmware: API “seekUp” de app = buscar siguiente emisora.
@@ -883,6 +886,7 @@ public class MT8163Engine implements RadioEngine {
 
     @Override
     public void seekDown() {
+        com.example.openradiofm.ui.main.DeepForensics.asked("seek down");
         resetRdsUI();
         if (mPreferDirectRadioPlayer && mHiddenPlayer != null) {
             if (mHiddenPlayer.seekUp()) {
@@ -905,6 +909,7 @@ public class MT8163Engine implements RadioEngine {
 
     @Override
     public void stepUp() {
+        com.example.openradiofm.ui.main.DeepForensics.asked("step up");
         resetRdsUI();
         if (mPreferDirectRadioPlayer && mHiddenPlayer != null) {
             // #10: no optimistic prediction. Direction is firmware-inverted and the old guess
@@ -928,6 +933,7 @@ public class MT8163Engine implements RadioEngine {
 
     @Override
     public void stepDown() {
+        com.example.openradiofm.ui.main.DeepForensics.asked("step down");
         resetRdsUI();
         if (mPreferDirectRadioPlayer && mHiddenPlayer != null) {
             // #10: no optimistic prediction (see stepUp). Polling reports the real frequency.
@@ -1037,6 +1043,7 @@ public class MT8163Engine implements RadioEngine {
 
     @Override
     public void bandCycle() {
+        com.example.openradiofm.ui.main.DeepForensics.asked("next band");
         // Para 8581a/HCN: incluso cuando NO estamos en modo "mcu_direct", la banda del sistema puede quedarse en FM2
         // y el AIDL no siempre notifica band changes. Si RadioPlayer está disponible, forzamos el ciclo aquí.
         // Personal build: FM1 -> FM2 -> FM3 -> AM -> FM1 (AM was only a fallback before, never reached).
@@ -1091,6 +1098,7 @@ public class MT8163Engine implements RadioEngine {
 
     @Override
     public void setMute(boolean mute) {
+        com.example.openradiofm.ui.main.Forensics.logChange("radio-mute", "SOUND", mute ? "radio MUTED by the app" : "radio unmuted by the app");
         mRadioMuteDesired = mute;
         if (mHiddenPlayer != null) mHiddenPlayer.setMute(mute);
 

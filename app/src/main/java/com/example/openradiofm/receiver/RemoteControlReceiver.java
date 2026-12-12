@@ -30,6 +30,7 @@ public class RemoteControlReceiver extends BroadcastReceiver {
         if (intent == null || !ACTION_REMOTE_CONTROL.equals(intent.getAction())) return;
         final String cmd = intent.getStringExtra(EXTRA_CMD);
         if (cmd == null) return;
+        if (!"status".equals(cmd)) com.example.openradiofm.ui.main.DeepForensics.carLink(intent);
 
         if ("status".equals(cmd)) {
             RadioMediaService.emitNowPlayingIfRunning();
