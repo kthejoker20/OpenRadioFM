@@ -25,8 +25,9 @@ final class IdleArt {
     static final String PREF_ENABLED = "pref_idle_art_enabled";
     static final String PREF_SECS = "pref_idle_art_secs";
     static final int DEFAULT_SECS = 30, MIN_SECS = 10, MAX_SECS = 300, STEP_SECS = 10;
-    /** Idle art brightness: brighter (90%) than the live background behind the menus. */
-    private static final float IDLE_ART_ALPHA = 0.90f;
+    /** Idle art brightness, as a percent (50..100, steps of 5). Default 90%; brighter than the dimmer menu background. */
+    static final String PREF_ALPHA_PCT = "pref_idle_art_alpha_pct";
+    static final int DEFAULT_ALPHA_PCT = 90, MIN_ALPHA_PCT = 50, MAX_ALPHA_PCT = 100, STEP_ALPHA_PCT = 5;
     private static final long FADE_MS = 500, FOLLOW_MS = 1_000;
 
     private final MainActivity mActivity;
@@ -55,6 +56,14 @@ final class IdleArt {
         if (secs < MIN_SECS) secs = MIN_SECS;
         if (secs > MAX_SECS) secs = MAX_SECS;
         return secs * 1000L;
+    }
+
+    /** Idle art opacity (0..1), read live from settings (clamped to 50..100%). */
+    private float artAlpha() {
+        int pct = mActivity.mPrefs == null ? DEFAULT_ALPHA_PCT : mActivity.mPrefs.getInt(PREF_ALPHA_PCT, DEFAULT_ALPHA_PCT);
+        if (pct < MIN_ALPHA_PCT) pct = MIN_ALPHA_PCT;
+        if (pct > MAX_ALPHA_PCT) pct = MAX_ALPHA_PCT;
+        return pct / 100f;
     }
 
     /** Called when the setting changes, so a new delay or an off-switch takes effect at once. */
@@ -207,7 +216,8 @@ final class IdleArt {
         Drawable art = bg != null && bg.getVisibility() == View.VISIBLE ? bg.getDrawable() : null;
         // Idle: show the art brighter than behind the menus (the live background keeps its own, dimmer
         // alpha, so returning to the menus looks unchanged).
-        if (art == mCopiedFrom && mArt.getAlpha() == IDLE_ART_ALPHA) return;
+        float alpha = artAlpha();
+        if (art == mCopiedFrom && mArt.getAlpha() == alpha) return;
         mCopiedFrom = art;
         Drawable copy = art != null && art.getConstantState() != null ? art.getConstantState().newDrawable() : art;
         mArt.setImageDrawable(copy);
@@ -215,6 +225,6 @@ final class IdleArt {
             mArt.setScaleType(bg.getScaleType());
             mArt.setColorFilter(bg.getColorFilter());
         }
-        mArt.setAlpha(IDLE_ART_ALPHA);
+        mArt.setAlpha(alpha);
     }
 }

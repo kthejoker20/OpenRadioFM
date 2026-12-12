@@ -446,6 +446,20 @@
                 android:layout_height="wrap_content"
                 android:layout_marginTop="6dp"
                 android:max="29" />
+            <TextView
+                android:id="@+id/tvSummaryIdleBright"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="8dp"
+                android:textColor="#AAAAAA"
+                android:textSize="12sp"
+                tools:text="Art brightness: 90%" />
+            <SeekBar
+                android:id="@+id/seekIdleBright"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="2dp"
+                android:max="10" />
         </LinearLayout>
 
         <!-- Radio avanzado -->

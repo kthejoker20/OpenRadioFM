@@ -612,6 +612,8 @@ public class DialogManager {
             swIdleArt.setOnCheckedChangeListener((bv, checked) -> {
                 mActivity.mPrefs.edit().putBoolean(IdleArt.PREF_ENABLED, checked).apply();
                 seekIdleArt.setEnabled(checked);
+                View brightSeek = dialog.findViewById(R.id.seekIdleBright);
+                if (brightSeek != null) brightSeek.setEnabled(checked);
                 int secs = seekIdleArt.getProgress() * IdleArt.STEP_SECS + IdleArt.MIN_SECS;
                 setIdleArtSummary(tvSummaryIdleArt, checked, secs);
                 mActivity.idleArt().onSettingChanged();
@@ -623,6 +625,29 @@ public class DialogManager {
                     setIdleArtSummary(tvSummaryIdleArt, swIdleArt.isChecked(), secs);
                     if (!fromUser) return;
                     mActivity.idleArt().onSettingChanged();
+                }
+                @Override public void onStartTrackingTouch(SeekBar sb) {}
+                @Override public void onStopTrackingTouch(SeekBar sb) { mActivity.idleArt().onSettingChanged(); }
+            });
+        }
+
+        // Idle-art brightness: a 50..100% slider (steps of 5), enabled with the switch.
+        SeekBar seekIdleBright = dialog.findViewById(R.id.seekIdleBright);
+        TextView tvSummaryIdleBright = dialog.findViewById(R.id.tvSummaryIdleBright);
+        if (seekIdleBright != null && tvSummaryIdleBright != null) {
+            boolean idleOn = mActivity.mPrefs.getBoolean(IdleArt.PREF_ENABLED, true);
+            int pct = mActivity.mPrefs.getInt(IdleArt.PREF_ALPHA_PCT, IdleArt.DEFAULT_ALPHA_PCT);
+            if (pct < IdleArt.MIN_ALPHA_PCT) pct = IdleArt.MIN_ALPHA_PCT;
+            if (pct > IdleArt.MAX_ALPHA_PCT) pct = IdleArt.MAX_ALPHA_PCT;
+            seekIdleBright.setProgress((pct - IdleArt.MIN_ALPHA_PCT) / IdleArt.STEP_ALPHA_PCT);
+            seekIdleBright.setEnabled(idleOn);
+            tvSummaryIdleBright.setText("Art brightness: " + pct + "%");
+            seekIdleBright.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
+                @Override public void onProgressChanged(SeekBar sb, int progress, boolean fromUser) {
+                    int p = progress * IdleArt.STEP_ALPHA_PCT + IdleArt.MIN_ALPHA_PCT;
+                    mActivity.mPrefs.edit().putInt(IdleArt.PREF_ALPHA_PCT, p).apply();
+                    tvSummaryIdleBright.setText("Art brightness: " + p + "%");
+                    if (fromUser) mActivity.idleArt().onSettingChanged();
                 }
                 @Override public void onStartTrackingTouch(SeekBar sb) {}
                 @Override public void onStopTrackingTouch(SeekBar sb) { mActivity.idleArt().onSettingChanged(); }
