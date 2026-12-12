@@ -217,9 +217,15 @@ public class RadioMediaService extends MediaBrowserServiceCompat {
      * uses, without a service start (refused as an FGS start in the background on Android 12+).
      * Returns false when the service is not running or the action is not one handled here.
      */
+    /** onStartCommand has run: the service is started, not only bound. */
+    private volatile boolean mStarted = false;
+
     public static boolean deliverCommandIfRunning(Intent cmd) {
         final RadioMediaService s = sInstance;
         if (s == null || cmd == null || cmd.getAction() == null) return false;
+        // Only bound so far (the radio screen's media browser): the caller must start it properly, so
+        // it becomes a started (sticky) service and outlives that binding.
+        if (!s.mStarted) return false;
         final String a = cmd.getAction();
         if (!(Intent.ACTION_MEDIA_BUTTON.equals(a) || ACTION_WIDGET_SEEK_UP.equals(a)
                 || ACTION_WIDGET_SEEK_DOWN.equals(a) || ACTION_WIDGET_PREV_PRESET.equals(a)
@@ -793,6 +799,7 @@ public class RadioMediaService extends MediaBrowserServiceCompat {
 
     @Override
     public int onStartCommand(Intent intent, int flags, int startId) {
+        mStarted = true;
         com.example.openradiofm.ui.main.DeepForensics.life("RadioMediaService", "start request: " + (intent == null ? "restart by Android (no intent)" : intent.getAction())
                 + ((flags & START_FLAG_REDELIVERY) != 0 ? " (redelivered)" : "") + ((flags & START_FLAG_RETRY) != 0 ? " (retry)" : ""));
         if (intent != null) {

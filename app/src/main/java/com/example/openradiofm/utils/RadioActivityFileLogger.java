@@ -121,6 +121,7 @@ public final class RadioActivityFileLogger {
             }
             stopHeartbeat();
             if (!enabled) {
+                PENDING.clear(); // lines not yet written belong to the log just switched off
                 sBoundLogFileName = null;
                 sHeartbeatAppCtx = null;
                 p.edit().remove(PREF_DEV_LOG_FILE_NAME).commit();
@@ -247,6 +248,9 @@ public final class RadioActivityFileLogger {
             if (first == null) return;
             StringBuilder batch = new StringBuilder(first);
             for (String l; batch.length() < 64 * 1024 && (l = PENDING.poll()) != null; ) batch.append(l);
+            // Switched off since these were queued: writing them would create a new log file and
+            // set PREF_DEV_LOG_FILE_NAME again.
+            if (!isEnabled(app)) return;
             String line = batch.toString();
             try {
                 File dir = getDiagnosticLogDirectory(app);

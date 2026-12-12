@@ -598,6 +598,24 @@ public class ScanManager {
         }
         if (mSlowSeekAutoScan) applyScanButtonVisual(true, null); // the skin can repaint the button
 
+        final long rdsWait;
+        if (isSpdSeekAutoScan()) {
+            rdsWait = SPD_RDS_WAIT_MS;
+        } else {
+            rdsWait = mAutoOverwritePresets ? RDS_WAIT_AUTOSCAN_MS : RDS_WAIT_MS;
+        }
+        // A seek just landed here: the next seek waits for this station's check (rdsWait after
+        // landing) plus a margin. It used to fire 6 s after the previous seek STARTED, so a seek that
+        // took over ~2 s moved on before the check and a station without RDS was dropped (FM and AM).
+        // Not for the first tune to the band start (prevScanFreq 0: its own longer first wait stands),
+        // nor the SPD seek scan (own cadence and acceptance). An accepted station still shortens the
+        // wait: acceptStation() replaces this with SLOW_SEEK_AFTER_STATION_MS.
+        if (mSlowSeekAutoScan && mAutoOverwritePresets && !isSpdSeekAutoScan()
+                && prevScanFreq > 0 && freqKhz != prevScanFreq) {
+            mMainHandler.removeCallbacks(mSlowSeekRunnable);
+            mMainHandler.postDelayed(mSlowSeekRunnable, rdsWait + 1500L);
+        }
+
         if (mLastScanFreq != freqKhz) {
             mLastScanFreqSetAtMs = android.os.SystemClock.elapsedRealtime();
             if (isSpdAutoScanSession()) {
@@ -636,12 +654,6 @@ public class ScanManager {
             p = new Pending(freqKhz, now, mLastRssi, mLastSnr, mAutoScanSessionId);
             mPendingByKey.put(key, p);
             final Pending pRef = p;
-            final long rdsWait;
-            if (isSpdSeekAutoScan()) {
-                rdsWait = SPD_RDS_WAIT_MS;
-            } else {
-                rdsWait = mAutoOverwritePresets ? RDS_WAIT_AUTOSCAN_MS : RDS_WAIT_MS;
-            }
             mMainHandler.postDelayed(() -> validatePending(pRef), rdsWait);
         } else {
             // Re-visit: refrescar señal/timestamp pero mantener la espera original.
@@ -779,6 +791,9 @@ public class ScanManager {
         }
 
         mActivity.mCurrentBand = resolved;
+        // The preset list on screen is the old band's (savePreset only touches it for the current
+        // band, and the slots above were cleared before the switch): load the new band's.
+        if (mActivity.mPresetManager != null) mActivity.mPresetManager.refreshPresetsCache(resolved);
         mActivity.runOnUiThread(() -> {
             try {
                 mActivity.refreshPresetButtons();

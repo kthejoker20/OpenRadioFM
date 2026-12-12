@@ -112,8 +112,9 @@ public final class StereoPanel {
 
     public void stop() {
         mRunning = false;
-        // Everything on this handler: the tick and separateEqualLevels()'s delayed write too.
-        mHandler.removeCallbacksAndMessages(null);
+        // Only the tick: separateEqualLevels()'s one delayed check must still run after a quick exit
+        // (it is what stops the screen dimming one more step on every return); it holds no Activity.
+        mHandler.removeCallbacks(mTick);
         // SongArt's log hook points at this panel (and through it the Activity): drop it if still ours.
         if (SongArt.sLog == mLogHook) SongArt.sLog = null;
         try {
@@ -476,8 +477,12 @@ public final class StereoPanel {
     }
 
     private Integer level(String key) {
+        return level(mActivity.getContentResolver(), key);
+    }
+
+    private static Integer level(ContentResolver cr, String key) {
         try {
-            String v = Settings.System.getString(mActivity.getContentResolver(), key);
+            String v = Settings.System.getString(cr, key);
             return v == null ? null : Integer.parseInt(v.trim());
         } catch (Exception e) {
             return null;
@@ -540,8 +545,9 @@ public final class StereoPanel {
         final int equal = day;
         // A firmware that does not save it would leave them equal, and every return to the screen
         // would dim it one more step: check once, then leave this pair alone.
+        final android.content.Context app = mActivity.getApplicationContext(); // not the Activity: this outlives stop()
         mHandler.postDelayed(() -> {
-            Integer d = level(KEY_DAY), n = level(KEY_NIGHT);
+            Integer d = level(app.getContentResolver(), KEY_DAY), n = level(app.getContentResolver(), KEY_NIGHT);
             if (d != null && d == equal && d.equals(n)) {
                 sGaveUpLevel = equal;
                 Log.w(TAG, "the levels are still equal (" + equal + "): the stereo didn't save the step; not trying again until they change");
