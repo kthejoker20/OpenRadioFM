@@ -197,7 +197,13 @@ public class FactoryRadioHijackerService extends AccessibilityService {
             int code = event.getKeyCode();
 
             // "Open radio with a button": learn the next key, then launch OpenRadioFM when that key is
-            // pressed. Runs before the media-key logic so any button can be used, and only on key DOWN.
+            // pressed. Runs before the media-key logic so any button can be used. The assigned key's
+            // repeats and its key-up are swallowed too, so the app in front never gets half a press.
+            if (code != KeyEvent.KEYCODE_UNKNOWN && event.getAction() == KeyEvent.ACTION_UP
+                    && !p.getBoolean(PREF_OPEN_RADIO_LEARN, false)
+                    && code == p.getInt(PREF_OPEN_RADIO_KEYCODE, 0)) {
+                return true; // the key-up of the open-radio button (or of the press that taught it)
+            }
             if (event.getAction() == KeyEvent.ACTION_DOWN && code != KeyEvent.KEYCODE_UNKNOWN) {
                 if (p.getBoolean(PREF_OPEN_RADIO_LEARN, false)) {
                     p.edit().putInt(PREF_OPEN_RADIO_KEYCODE, code)
@@ -208,6 +214,7 @@ public class FactoryRadioHijackerService extends AccessibilityService {
                 }
                 int assigned = p.getInt(PREF_OPEN_RADIO_KEYCODE, 0);
                 if (assigned != 0 && code == assigned) {
+                    if (event.getRepeatCount() > 0) return true; // held down: launch once, not per repeat
                     if (!resumed) launchOpenRadioFM();
                     Log.i(TAG, "Open-radio button pressed keyCode=" + code);
                     return true; // swallow so it doesn't also do its normal action
@@ -245,10 +252,19 @@ public class FactoryRadioHijackerService extends AccessibilityService {
             Intent svc = new Intent(this, RadioMediaService.class);
             svc.setAction(Intent.ACTION_MEDIA_BUTTON);
             svc.putExtra(Intent.EXTRA_KEY_EVENT, event);
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                startForegroundService(svc);
-            } else {
-                startService(svc);
+            // Running service: hand it over in-process (starting an FGS from here, in the background,
+            // is refused on Android 12+). Otherwise start it.
+            if (!RadioMediaService.deliverCommandIfRunning(svc)) {
+                try {
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                        startForegroundService(svc);
+                    } else {
+                        startService(svc);
+                    }
+                } catch (Exception e) {
+                    Log.w(TAG, "MEDIA key: RadioMediaService could not be started (background?)", e);
+                    return false; // let the key go on to the app in front instead of losing it
+                }
             }
             Log.i(TAG, "MEDIA key reenviada a RadioMediaService (keyCode=" + code + ")");
             return true;

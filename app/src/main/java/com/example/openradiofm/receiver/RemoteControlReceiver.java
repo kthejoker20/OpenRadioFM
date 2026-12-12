@@ -52,6 +52,8 @@ public class RemoteControlReceiver extends BroadcastReceiver {
             Intent svc = new Intent(context, RadioMediaService.class);
             svc.setAction(svcAction);
             svc.putExtra(RadioMediaService.EXTRA_REMOTE_FREQ_KHZ, intent.getIntExtra(RadioMediaService.EXTRA_REMOTE_FREQ_KHZ, 0));
+            // Service already running: same handlers, in-process (no foreground start/stop per command).
+            if (RadioMediaService.deliverCommandIfRunning(svc)) return;
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
                 context.startForegroundService(svc);
             } else {

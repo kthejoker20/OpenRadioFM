@@ -228,10 +228,17 @@ public final class StereoPanel {
 
     /** The branding and call signs of the stations on [freq] near here, for dropping "on The HOG!". */
     private String stationNames(int freq) {
+        // The table doesn't change while the app runs: build once per frequency, not every 500 ms.
+        if (freq == mNamesFreq && mNamesCache != null) return mNamesCache;
         StringBuilder b = new StringBuilder();
         for (OnlineLogos.Candidate c : OnlineLogos.candidates(mActivity, freq)) b.append(c.brand).append(' ').append(c.call).append(' ');
-        return b.toString();
+        mNamesFreq = freq;
+        mNamesCache = b.toString();
+        return mNamesCache;
     }
+
+    private int mNamesFreq = -1;
+    private String mNamesCache;
 
     /** Top-right box under the clock: artist and song from the station's text, then the cover. */
     private void showSong(int freq, Object stationLogo, int color) {
@@ -285,12 +292,12 @@ public final class StereoPanel {
 
         // The song: this screen's lookup, else the service's (the one CarLink shows; whichever is first),
         // else the last one for HOLD_MS while the station shows something else mid-song.
-        String serviceArtist = com.example.openradiofm.service.RadioMediaService.sNowPlayingArtist;
-        boolean serviceHere = com.example.openradiofm.service.RadioMediaService.sNowPlayingFreq == freq
-                && serviceArtist != null && !serviceArtist.isEmpty();
+        // One snapshot read: song, artist, cover and station all from the same moment (no torn reads).
+        final com.example.openradiofm.service.RadioMediaService.NowPlayingSnapshot np =
+                com.example.openradiofm.service.RadioMediaService.sNowPlaying;
+        boolean serviceHere = np.freq == freq && !np.artist.isEmpty();
         SongArt.Song shown = mSong != null ? mSong
-                : serviceHere ? new SongArt.Song(serviceArtist, String.valueOf(com.example.openradiofm.service.RadioMediaService.sNowPlayingSong),
-                        com.example.openradiofm.service.RadioMediaService.sNowPlayingCover)
+                : serviceHere ? new SongArt.Song(np.artist, np.song, np.cover.isEmpty() ? null : np.cover)
                 : null;
         if (shown != null) {
             // The service holds its own song; holding it here too would double the wait.
@@ -354,7 +361,7 @@ public final class StereoPanel {
         // Between songs the cover is taken away and the station's logo shows until the next song is found.
         // The cover CarLink gets (the service's lookup, which is quicker than this box's) comes first, then
         // this box's own; an artist's photo counts too, as on CarLink.
-        String service = com.example.openradiofm.service.RadioMediaService.sNowPlayingCover;
+        String service = np.cover;
         if (mSong == null && serviceHere && service != null && !service.isEmpty()) {
             mCover = service;
             mCoverAt = now;
@@ -366,7 +373,7 @@ public final class StereoPanel {
             mCover = null;
         }
         String cover = mCover;
-        String from = (service != null && !service.isEmpty() && com.example.openradiofm.service.RadioMediaService.sNowPlayingFreq == freq)
+        String from = (service != null && !service.isEmpty() && np.freq == freq)
                 ? "service" : mSong != null ? "screen lookup" : cover != null ? "kept (no song text now)" : "none";
         if (cover == null ? mLoggedCover != null : !cover.equals(mLoggedCover)) {
             mLoggedCover = cover;
@@ -375,7 +382,7 @@ public final class StereoPanel {
         if (now - mStateLoggedAt > 30_000 && mActivity.mLogoManager != null) {
             mStateLoggedAt = now;
             Forensics.log("STATE", mActivity.mLogoManager.backgroundState() + " | service cover "
-                    + com.example.openradiofm.service.RadioMediaService.sNowPlayingCover + " | net " + Forensics.net());
+                    + (np.cover.isEmpty() ? null : np.cover) + " | net " + Forensics.net());
         }
         if (mActivity.mLogoManager != null) mActivity.mLogoManager.setSongCover(cover);
     }
@@ -425,7 +432,8 @@ public final class StereoPanel {
         mLogRt = rt;
         if (ps.isEmpty() && rt.isEmpty()) return;
         if (mActivity.mRepository == null) return;
-        logLine(String.format(java.util.Locale.US, "%.1f", freq / 1000.0)
+        // AM (< 2000 kHz) as "720 kHz", not "0.7" (RdsReplayTest reads both forms).
+        logLine((freq < 2000 ? freq + " kHz" : String.format(java.util.Locale.US, "%.1f", freq / 1000.0))
                 + "  PS[" + ps + "]  RT[" + rt + "]" + (newFreq ? "  (tuned)" : ""));
     }
 

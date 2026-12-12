@@ -40,8 +40,9 @@ public class MetadataUtils {
         // V16.2: Ampliado para cubrir más rangos de control y caracteres nulos
         cleaned = cleaned.replaceAll("[\\x00-\\x1F\\x7F-\\x9F]", "");
 
-        // 3. Normalizar comillas, apóstrofes y secuencias de escape comunes
-        cleaned = cleaned.replace("'", "")
+        // 3. Normalizar comillas y secuencias de escape comunes. An apostrophe INSIDE a word stays
+        // ("Don't", "It's", "MKE's"); only a stray one at a word edge (quote marks) is dropped.
+        cleaned = cleaned.replaceAll("(?<![\\p{L}\\p{N}])['’]|['’](?![\\p{L}\\p{N}])", "")
                         .replace("\"", "")
                         .replace("\\r", "")
                         .replace("\\n", "")

@@ -58,7 +58,13 @@ public final class SongArt {
             return size() > 200;
         }
     };
-    private static final Map<String, Long> FAILED_AT = new LinkedHashMap<>();
+    /** Capped like CACHE: a long drive through ads and talk would otherwise grow it forever. */
+    private static final Map<String, Long> FAILED_AT = new LinkedHashMap<String, Long>(64, 0.75f, false) {
+        @Override
+        protected boolean removeEldestEntry(Map.Entry<String, Long> e) {
+            return size() > 200;
+        }
+    };
     /**
      * Lookups running now, by song key, with everyone waiting for each: the panel and the service (and
      * two texts naming the same song) can ask for one song at once, and every one of them hears the
@@ -329,7 +335,9 @@ public final class SongArt {
     static String norm(String s) {
         if (s == null) return "";
         String n = Normalizer.normalize(s, Normalizer.Form.NFD).replaceAll("\\p{M}", "");
-        return n.toLowerCase(Locale.ROOT).replace("&", "and").replaceAll("[^a-z0-9]+", " ").trim();
+        // Apostrophes go first (not to a space), so "Don't" and "Dont" both become "dont".
+        return n.toLowerCase(Locale.ROOT).replace("&", "and").replaceAll("['’]", "")
+                .replaceAll("[^a-z0-9]+", " ").trim();
     }
 
     /** {@code a} and {@code b} name the same thing, allowing one to contain the other. */
@@ -360,7 +368,7 @@ public final class SongArt {
      * [RETRY_MS] ago, so a null from [lookup] means "try again later", not "not a song".
      */
     public static boolean failedRecently(String radioText, String names) {
-        final String t = clean(radioText, names);
+        final String t = clean(markHoles(radioText), names); // same key as lookup()
         final String[] parts = garbled(t) ? null : split(t);
         if (parts == null && (garbled(t) || !couldBeSong(t))) return false;
         final String key = parts != null ? norm(parts[0]) + "|" + norm(parts[1]) : "*" + norm(t);
@@ -704,29 +712,21 @@ public final class SongArt {
     }
 
     private static JSONObject getJson(String url) throws Exception {
-        HttpURLConnection c = (HttpURLConnection) new URL(url).openConnection();
-        c.setConnectTimeout(6000);
-        c.setReadTimeout(8000);
+        // CoverNet's client: IPv4 first over the Bluetooth tether, pooled connections, redirects.
         long t0 = android.os.SystemClock.elapsedRealtime();
         String net = Forensics.net();
         int code = -1;
-        try {
-            code = c.getResponseCode();
-            try (InputStream in = c.getInputStream()) {
-                ByteArrayOutputStream out = new ByteArrayOutputStream();
-                byte[] buf = new byte[8192];
-                int n;
-                while ((n = in.read(buf)) > 0) out.write(buf, 0, n);
-                Forensics.log("WEB", "HTTP " + code + " " + out.size() + " bytes in " + (android.os.SystemClock.elapsedRealtime() - t0)
-                        + " ms " + url + " | net " + net);
-                return new JSONObject(out.toString("UTF-8"));
-            }
+        try (okhttp3.Response r = CoverNet.open(url, null, 6000, 8000, true)) {
+            code = r.code();
+            if (!r.isSuccessful() || r.body() == null) throw new java.io.IOException("HTTP " + code);
+            byte[] body = CoverNet.readUpTo(r.body().byteStream(), 4 * 1024 * 1024);
+            Forensics.log("WEB", "HTTP " + code + " " + body.length + " bytes in " + (android.os.SystemClock.elapsedRealtime() - t0)
+                    + " ms " + url + " | net " + net);
+            return new JSONObject(new String(body, "UTF-8"));
         } catch (Exception e) {
             Forensics.log("WEB", "FAILED (HTTP " + code + ") after " + (android.os.SystemClock.elapsedRealtime() - t0) + " ms "
                     + url + " : " + Forensics.why(e) + " | net " + net);
             throw e;
-        } finally {
-            c.disconnect();
         }
     }
 }

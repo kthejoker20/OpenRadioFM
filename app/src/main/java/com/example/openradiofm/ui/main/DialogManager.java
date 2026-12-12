@@ -1438,9 +1438,18 @@ public class DialogManager {
 
         String[] freqs = historyStr.split(",");
         String[] displayNames = new String[freqs.length];
+        final int[] khz = new int[freqs.length];
         for (int i = 0; i < freqs.length; i++) {
-            int f = Integer.parseInt(freqs[i]);
-            displayNames[i] = String.format("%.2f MHz", f / 1000.0f);
+            int f;
+            try {
+                f = Integer.parseInt(freqs[i].trim());
+            } catch (NumberFormatException e) {
+                f = -1; // a damaged entry: shown as saved, not tunable (used to crash the dialog)
+            }
+            khz[i] = f;
+            displayNames[i] = f <= 0 ? freqs[i]
+                    : f < 2000 ? String.format(java.util.Locale.US, "%d kHz", f) // AM: "720 kHz"
+                    : String.format(java.util.Locale.US, "%.2f MHz", f / 1000.0f);
         }
 
         LayoutInflater inflater = LayoutInflater.from(mActivity);
@@ -1486,8 +1495,8 @@ public class DialogManager {
         if (lv != null) {
             lv.setAdapter(adapter);
             lv.setOnItemClickListener((parent, itemView, which, id) -> {
-                if (mActivity.mEngine != null) {
-                    mActivity.mEngine.tune(Integer.parseInt(freqs[which]));
+                if (mActivity.mEngine != null && khz[which] > 0) {
+                    mActivity.mEngine.tune(khz[which]);
                 }
                 dialog.dismiss();
             });
@@ -1735,8 +1744,14 @@ public class DialogManager {
 
         final android.content.SharedPreferences.OnSharedPreferenceChangeListener[] lis =
                 new android.content.SharedPreferences.OnSharedPreferenceChangeListener[1];
+        // Learning ends with LEARN -> false (plus KEYCODE when it changed). Re-assigning the SAME button
+        // leaves KEYCODE unchanged, so SharedPreferences only reports LEARN: listen for both, act once.
+        final boolean[] done = new boolean[1];
         lis[0] = (sp, key) -> {
-            if (!KEYCODE.equals(key)) return;
+            if (!KEYCODE.equals(key) && !LEARN.equals(key)) return;
+            if (mActivity.mPrefs.getBoolean(LEARN, false)) return; // still waiting for a press
+            if (done[0]) return;
+            done[0] = true;
             mActivity.runOnUiThread(() -> {
                 setOpenRadioButtonSummary(summaryTv);
                 int code = mActivity.mPrefs.getInt(KEYCODE, 0);

@@ -56,6 +56,47 @@ public final class CoverNet {
             .retryOnConnectionFailure(true)
             .build();
 
+    /**
+     * A request over {@link #CLIENT} for the app's own web lookups (songs, logos, streams): IPv4 first,
+     * tether-friendly timeouts, pooled connections and redirects (http -> https too). Custom timeouts
+     * or no-redirect get a derived client that still shares CLIENT's DNS and connection pool.
+     * The caller closes the Response.
+     */
+    static Response open(String url, String userAgent, int connectMs, int readMs, boolean followRedirects)
+            throws IOException {
+        OkHttpClient c = CLIENT;
+        if (connectMs > 0 || readMs > 0 || !followRedirects) {
+            OkHttpClient.Builder b = CLIENT.newBuilder();
+            if (connectMs > 0) b.connectTimeout(connectMs, TimeUnit.MILLISECONDS);
+            if (readMs > 0) b.readTimeout(readMs, TimeUnit.MILLISECONDS);
+            if (!followRedirects) b.followRedirects(false).followSslRedirects(false);
+            c = b.build();
+        }
+        Request.Builder rb = new Request.Builder().url(url);
+        if (userAgent != null) rb.header("User-Agent", userAgent);
+        return c.newCall(rb.build()).execute();
+    }
+
+    /** GET [url] and read at most [maxBytes] of a 2xx body; anything else throws "HTTP code". */
+    static byte[] getBytes(String url, String userAgent, int connectMs, int readMs, int maxBytes) throws IOException {
+        try (Response r = open(url, userAgent, connectMs, readMs, true)) {
+            if (!r.isSuccessful()) throw new IOException("HTTP " + r.code());
+            ResponseBody body = r.body();
+            if (body == null) throw new IOException("HTTP " + r.code() + " without a body");
+            return readUpTo(body.byteStream(), maxBytes);
+        }
+    }
+
+    static byte[] readUpTo(InputStream in, int maxBytes) throws IOException {
+        java.io.ByteArrayOutputStream out = new java.io.ByteArrayOutputStream();
+        byte[] buf = new byte[8192];
+        int n;
+        while (out.size() < maxBytes && (n = in.read(buf, 0, Math.min(buf.length, maxBytes - out.size()))) > 0) {
+            out.write(buf, 0, n);
+        }
+        return out.toByteArray();
+    }
+
     /** Hooks the downloader into Glide once; safe to call from the screen and from the service. */
     public static void install(Context ctx) {
         if (sInstalled) return;

@@ -45,7 +45,7 @@ public class RdsReplayTest {
     private static final Pattern RESET = Pattern.compile(
             "^(\\d\\d)-(\\d\\d) (\\d\\d):(\\d\\d):(\\d\\d)(?:\\.\\d+)?\\s+\\[RDS-IN\\] station text cleared.*");
     private static final Pattern LINE = Pattern.compile(
-            "^(\\d\\d)-(\\d\\d) (\\d\\d):(\\d\\d):(\\d\\d)(?:\\.\\d+)?\\s+(?:\\[RDS\\]\\s+)?(\\d{2,4}\\.\\d)\\s+PS\\[(.*?)\\]\\s+RT\\[(.*)\\](?:\\s+\\(tuned\\))?\\s*$");
+            "^(\\d\\d)-(\\d\\d) (\\d\\d):(\\d\\d):(\\d\\d)(?:\\.\\d+)?\\s+(?:\\[RDS\\]\\s+)?(\\d{2,4}\\.\\d|\\d{3,4} kHz)\\s+PS\\[(.*?)\\]\\s+RT\\[(.*)\\](?:\\s+\\(tuned\\))?\\s*$");
 
     /**
      * One logged moment. Old logs: what the screen showed (PS and RT together, [source] "screen").
@@ -240,7 +240,9 @@ public class RdsReplayTest {
                     }
                     m = LINE.matcher(line);
                     if (!m.matches()) continue;
-                    int khz = Math.round(Float.parseFloat(m.group(6)) * 1000);
+                    String fq = m.group(6);
+                    int khz = fq.endsWith(" kHz") ? Integer.parseInt(fq.substring(0, fq.length() - 4))
+                            : Math.round(Float.parseFloat(fq) * 1000);
                     if (raw) {
                         freq = khz;
                         for (Ev e : unknownFreq) e.khz = khz;

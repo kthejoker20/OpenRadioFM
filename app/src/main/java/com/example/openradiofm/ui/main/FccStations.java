@@ -80,6 +80,8 @@ final class FccStations {
         double p = Math.PI / 180;
         double a = 0.5 - Math.cos((lat2 - lat1) * p) / 2
                 + Math.cos(lat1 * p) * Math.cos(lat2 * p) * (1 - Math.cos((lon2 - lon1) * p)) / 2;
+        // Rounding can push [a] a hair outside [0, 1] for (anti)podal points: asin(sqrt) would be NaN.
+        a = Math.max(0.0, Math.min(1.0, a));
         return 12742 * Math.asin(Math.sqrt(a));
     }
 
@@ -144,9 +146,11 @@ final class FccStations {
                 } catch (Exception ignored) {}
             }
             if (waitMs > 0 && Looper.myLooper() != Looper.getMainLooper()) {
-                got.await(waitMs, java.util.concurrent.TimeUnit.MILLISECONDS);
-                // Nothing yet (indoors): stop asking, so GPS requests do not pile up on every station change.
-                if (fresh[0] == null) {
+                try {
+                    got.await(waitMs, java.util.concurrent.TimeUnit.MILLISECONDS);
+                } finally {
+                    // Always: one provider answering (network) left the other (GPS) still running, and
+                    // nothing yet (indoors) would pile GPS requests up on every station change.
                     try { lm.removeUpdates(listener); } catch (Exception ignored) {}
                 }
             }

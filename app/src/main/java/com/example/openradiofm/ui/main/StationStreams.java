@@ -287,43 +287,39 @@ final class StationStreams {
 
     /** A plain (Icecast / SHOUTcast) stream: its headers tell format and bitrate; no audio is downloaded. */
     private static Found probeIcy(String url, String src, String call, boolean[] answered) {
-        HttpURLConnection c = null;
         try {
             String u = url;
             for (int hop = 0; hop < 5; hop++) {
-                c = (HttpURLConnection) new URL(u).openConnection();
-                c.setInstanceFollowRedirects(false);
-                c.setConnectTimeout(6000);
-                c.setReadTimeout(6000);
-                c.setRequestProperty("User-Agent", UA);
-                int code = c.getResponseCode();
-                if (answered != null) answered[0] = true; // the server replied (even "not here")
-                if (code >= 300 && code < 400) {
-                    String loc = c.getHeaderField("Location");
-                    c.disconnect();
-                    c = null;
-                    if (loc == null) return null;
-                    u = new URL(new URL(u), loc).toString();
-                    continue;
+                // CoverNet's client (IPv4 first, pooled) with redirects off: each hop is followed here so
+                // [answered] still means "the first server replied". Only headers are read; closing the
+                // response drops the audio stream without downloading it.
+                try (okhttp3.Response r = CoverNet.open(u, UA, 6000, 6000, false)) {
+                    int code = r.code();
+                    if (answered != null) answered[0] = true; // the server replied (even "not here")
+                    if (code >= 300 && code < 400) {
+                        String loc = r.header("Location");
+                        if (loc == null) return null;
+                        u = new URL(new URL(u), loc).toString();
+                        continue;
+                    }
+                    if (code != 200) return null;
+                    String ct = r.header("Content-Type");
+                    String type = ct == null ? "" : ct.toLowerCase(Locale.US);
+                    int kbps = 0;
+                    try {
+                        String br = r.header("icy-br");
+                        if (br != null) kbps = Integer.parseInt(br.split(",")[0].trim());
+                    } catch (Exception ignored) {}
+                    String codec = type.contains("aacp") ? "AAC+" : type.contains("aac") ? "AAC" : type.contains("mpeg") ? "MP3" : "";
+                    if (codec.isEmpty() && !type.startsWith("audio")) return null;
+                    // Keep the original address (the redirect target can be a short-lived server).
+                    return new Found(url, codec, kbps, src, call);
                 }
-                if (code != 200) return null;
-                String type = c.getContentType() == null ? "" : c.getContentType().toLowerCase(Locale.US);
-                int kbps = 0;
-                try {
-                    String br = c.getHeaderField("icy-br");
-                    if (br != null) kbps = Integer.parseInt(br.split(",")[0].trim());
-                } catch (Exception ignored) {}
-                String codec = type.contains("aacp") ? "AAC+" : type.contains("aac") ? "AAC" : type.contains("mpeg") ? "MP3" : "";
-                if (codec.isEmpty() && !type.startsWith("audio")) return null;
-                // Keep the original address (the redirect target can be a short-lived server).
-                return new Found(url, codec, kbps, src, call);
             }
             return null;
         } catch (Exception e) {
             Log.i(TAG, call + " probe " + src + ": " + e.getClass().getSimpleName());
             return null;
-        } finally {
-            if (c != null) c.disconnect();
         }
     }
 
@@ -346,22 +342,16 @@ final class StationStreams {
     }
 
     private static String get(String url, int timeoutMs) throws Exception {
-        HttpURLConnection c = (HttpURLConnection) new URL(url).openConnection();
-        try {
-            c.setConnectTimeout(timeoutMs);
-            c.setReadTimeout(timeoutMs);
-            c.setRequestProperty("User-Agent", UA);
-            c.setInstanceFollowRedirects(true);
-            if (c.getResponseCode() != 200) throw new java.io.IOException("HTTP " + c.getResponseCode());
+        // CoverNet's client: IPv4 first, pooled, redirects (http -> https too).
+        try (okhttp3.Response r = CoverNet.open(url, UA, timeoutMs, timeoutMs, true)) {
+            if (r.code() != 200 || r.body() == null) throw new java.io.IOException("HTTP " + r.code());
             StringBuilder b = new StringBuilder();
-            try (BufferedReader r = new BufferedReader(new InputStreamReader(c.getInputStream(), "UTF-8"))) {
+            try (BufferedReader rd = new BufferedReader(new InputStreamReader(r.body().byteStream(), "UTF-8"))) {
                 char[] buf = new char[4096];
                 int n;
-                while ((n = r.read(buf)) > 0 && b.length() < 400_000) b.append(buf, 0, n);
+                while ((n = rd.read(buf)) > 0 && b.length() < 400_000) b.append(buf, 0, n);
             }
             return b.toString();
-        } finally {
-            c.disconnect();
         }
     }
 

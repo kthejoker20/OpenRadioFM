@@ -71,7 +71,12 @@ public final class OnlineLogos {
     }
 
     private static final ExecutorService IO = Executors.newSingleThreadExecutor();
-    private static JSONArray sTable;
+    /**
+     * stations_near.json indexed by frequency once (file order kept: nearest first). It used to be
+     * scanned whole, entry by entry, on every call - and the screen asks every 500 ms.
+     */
+    private static java.util.Map<Integer, List<Candidate>> sByKhz;
+    private static final Object TABLE_LOCK = new Object();
     private static int sFreq;
     private static long sTunedAt;
     private static int sBusyFreq;
@@ -150,10 +155,15 @@ public final class OnlineLogos {
         SharedPreferences prefs = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
         String p = ps == null ? "" : ps.trim();
         if (!p.isEmpty() && !prefs.getBoolean("dyn_ps_" + khz, false)) {
-            java.util.Set<String> seen = HEARD_PS.get(khz);
-            if (seen == null) HEARD_PS.put(khz, seen = new java.util.HashSet<>());
-            if (seen.size() < 16) seen.add(p.toUpperCase(java.util.Locale.ROOT));
-            if (seen.size() >= DYNAMIC_PS_NAMES) prefs.edit().putBoolean("dyn_ps_" + khz, true).apply();
+            boolean dynamic;
+            // The service (main thread) and the screen can both report what they heard.
+            synchronized (HEARD_PS) {
+                java.util.Set<String> seen = HEARD_PS.get(khz);
+                if (seen == null) HEARD_PS.put(khz, seen = new java.util.HashSet<>());
+                if (seen.size() < 16) seen.add(p.toUpperCase(java.util.Locale.ROOT));
+                dynamic = seen.size() >= DYNAMIC_PS_NAMES;
+            }
+            if (dynamic) prefs.edit().putBoolean("dyn_ps_" + khz, true).apply();
         }
         if (prefs.getString("brand_ok_" + khz, null) == null) {
             Candidate c = matched(candidates(ctx, khz), ps, rt);
@@ -225,21 +235,30 @@ public final class OnlineLogos {
     }
 
     static List<Candidate> candidates(Context ctx, int khz) {
-        List<Candidate> out = new ArrayList<>();
-        try {
-            if (sTable == null) {
+        java.util.Map<Integer, List<Candidate>> table;
+        synchronized (TABLE_LOCK) {
+            if (sByKhz == null) {
+                java.util.Map<Integer, List<Candidate>> m = new java.util.HashMap<>();
                 try (InputStream in = ctx.getAssets().open("stations_near.json")) {
-                    sTable = new JSONArray(new String(readAll(in), "UTF-8"));
+                    JSONArray arr = new JSONArray(new String(readAll(in), "UTF-8"));
+                    for (int i = 0; i < arr.length(); i++) {
+                        Candidate c = new Candidate(arr.getJSONObject(i));
+                        List<Candidate> l = m.get(c.khz);
+                        if (l == null) m.put(c.khz, l = new ArrayList<>());
+                        l.add(c);
+                    }
+                    sByKhz = m;
+                } catch (Exception e) {
+                    // Not cached: a failed read is tried again next time, as before.
+                    Log.w(TAG, "station table: " + e.getMessage());
+                    return new ArrayList<>();
                 }
             }
-            for (int i = 0; i < sTable.length(); i++) {
-                JSONObject o = sTable.getJSONObject(i);
-                if (o.optInt("khz") == khz) out.add(new Candidate(o));
-            }
-        } catch (Exception e) {
-            Log.w(TAG, "station table: " + e.getMessage());
+            table = sByKhz;
         }
-        return out;
+        List<Candidate> l = table.get(khz);
+        // A copy: callers may sort or trim it. (Candidates themselves are immutable.)
+        return l == null ? new ArrayList<>() : new ArrayList<>(l);
     }
 
     /**
@@ -371,16 +390,9 @@ public final class OnlineLogos {
     }
 
     private static byte[] get(String url) throws Exception {
-        HttpURLConnection c = (HttpURLConnection) new URL(url).openConnection();
-        c.setRequestProperty("User-Agent", "Mozilla/5.0 (Linux; Android 9) OpenRadioFM-personal/1.0");
-        c.setInstanceFollowRedirects(true);
-        c.setConnectTimeout(8000);
-        c.setReadTimeout(12000);
-        try (InputStream in = c.getInputStream()) {
-            return readAll(in);
-        } finally {
-            c.disconnect();
-        }
+        // CoverNet's client: IPv4 first, pooled, follows http -> https redirects (logos up to 8 MB).
+        return CoverNet.getBytes(url, "Mozilla/5.0 (Linux; Android 9) OpenRadioFM-personal/1.0",
+                8000, 12000, 8 * 1024 * 1024);
     }
 
     private static byte[] readAll(InputStream in) throws java.io.IOException {

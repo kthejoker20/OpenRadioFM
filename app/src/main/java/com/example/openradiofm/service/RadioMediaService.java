@@ -147,7 +147,6 @@ public class RadioMediaService extends MediaBrowserServiceCompat {
     private volatile String mNpStation = "";
     /** The station's logo as a small PNG for CarLink (shown between songs); re-encoded only when the file changes. */
     private volatile byte[] mNpLogoPng = null;
-    private String mNpLogoKey = null;
     private volatile String mNpRt = "";
     /** The radio text the station sends now and the station it came on (see onRdsText). */
     private volatile String mNpLiveRt = "";
@@ -155,11 +154,25 @@ public class RadioMediaService extends MediaBrowserServiceCompat {
     private volatile String mNpArtist = null;
     private volatile String mNpSong = null;
     private volatile String mNpCoverUrl = null;
-    /** Personal build: the cover sent to CarLink, and when, for OpenRadioFM's own background (same process). */
-    public static volatile String sNowPlayingCover;
-    public static volatile int sNowPlayingFreq;
-    /** Personal build: the song the service found, for the radio screen (whichever lookup is first). */
-    public static volatile String sNowPlayingArtist, sNowPlayingSong;
+    /**
+     * Personal build: what the service last sent CarLink (song, cover, station), for OpenRadioFM's own
+     * screen in the same process. One immutable object, swapped whole, so a reader never sees the cover
+     * of one song with the artist of another. Never null; fields are never null (empty instead).
+     */
+    public static final class NowPlayingSnapshot {
+        public static final NowPlayingSnapshot EMPTY = new NowPlayingSnapshot(0, null, null, null);
+        public final int freq;
+        public final String artist, song, cover;
+
+        NowPlayingSnapshot(int freq, String artist, String song, String cover) {
+            this.freq = freq;
+            this.artist = artist == null ? "" : artist;
+            this.song = song == null ? "" : song;
+            this.cover = cover == null ? "" : cover;
+        }
+    }
+
+    public static volatile NowPlayingSnapshot sNowPlaying = NowPlayingSnapshot.EMPTY;
     /** Personal build: a song stays this long through other text mid-song (an ad), then clears. */
     private static final long SONG_HOLD_MS = 30_000L;
     private final Runnable mNpClearSong = this::npClearSong;
@@ -197,6 +210,53 @@ public class RadioMediaService extends MediaBrowserServiceCompat {
     private volatile String mNpPs = null;
     /** Personal build: the running service, so CarLink can ask for now-playing without starting the radio. */
     private static volatile RadioMediaService sInstance;
+
+    /**
+     * Runs a command on the already-running service, in-process on its main thread: a media button
+     * (accessibility bridge) or a widget / CarLink remote action. The same handlers onStartCommand
+     * uses, without a service start (refused as an FGS start in the background on Android 12+).
+     * Returns false when the service is not running or the action is not one handled here.
+     */
+    public static boolean deliverCommandIfRunning(Intent cmd) {
+        final RadioMediaService s = sInstance;
+        if (s == null || cmd == null || cmd.getAction() == null) return false;
+        final String a = cmd.getAction();
+        if (!(Intent.ACTION_MEDIA_BUTTON.equals(a) || ACTION_WIDGET_SEEK_UP.equals(a)
+                || ACTION_WIDGET_SEEK_DOWN.equals(a) || ACTION_WIDGET_PREV_PRESET.equals(a)
+                || ACTION_WIDGET_NEXT_PRESET.equals(a) || ACTION_WIDGET_TOGGLE_MUTE.equals(a)
+                || ACTION_REMOTE_TUNE.equals(a))) {
+            return false;
+        }
+        final Intent copy = new Intent(cmd);
+        s.mMainHandler.post(() -> {
+            if (sInstance != s) return;
+            try {
+                s.maybeStartEngine();
+                if (Intent.ACTION_MEDIA_BUTTON.equals(a)) {
+                    MediaButtonReceiver.handleIntent(s.mMediaSession, copy);
+                } else if (ACTION_WIDGET_SEEK_UP.equals(a)) {
+                    s.handleWidgetSeek(1);
+                } else if (ACTION_WIDGET_SEEK_DOWN.equals(a)) {
+                    s.handleWidgetSeek(-1);
+                } else if (ACTION_WIDGET_PREV_PRESET.equals(a)) {
+                    s.handleWidgetPresetSkip(-1);
+                } else if (ACTION_WIDGET_NEXT_PRESET.equals(a)) {
+                    s.handleWidgetPresetSkip(1);
+                } else if (ACTION_WIDGET_TOGGLE_MUTE.equals(a)) {
+                    s.handleWidgetToggleMute();
+                } else if (ACTION_REMOTE_TUNE.equals(a)) {
+                    int freq = copy.getIntExtra(EXTRA_REMOTE_FREQ_KHZ, 0);
+                    if (freq > 0 && s.mMediaSession != null) {
+                        // Same path as Android Auto's preset list (and onStartCommand).
+                        s.mMediaSession.getController().getTransportControls().playFromMediaId(RECENT_PREFIX + freq, null);
+                    }
+                }
+            } catch (Exception e) {
+                Log.w(TAG, "in-process command " + a + " failed", e);
+            }
+        });
+        return true;
+    }
 
     /** The service is alive in this process (commands can go to it with plain startService()). */
     public static boolean isRunning() {
@@ -294,7 +354,7 @@ public class RadioMediaService extends MediaBrowserServiceCompat {
     // V2.6: State guards for notification to avoid Binder flood
     private String mLastNotifiedTitle = "";
     private String mLastNotifiedArtist = "";
-    private Bitmap mLastNotifiedLogo = null;
+    // (Logo change check: mMetadataLogoKey vs mLastNotifiedLogoKey, below.)
 
     // K706/QS6 OEM widgets: suelen usar albumArt/art como "carátula" en el widget multimedia.
     // Cacheamos el bitmap para no decodificar continuamente bajo ráfagas de eventos.
@@ -452,7 +512,8 @@ public class RadioMediaService extends MediaBrowserServiceCompat {
         // K706 OEM: escuchar eventos reales de AudioFocus del SoC para sincronizar MediaSession
         try {
             IntentFilter f = new IntentFilter(K706RadioManager.ACTION_OEM_AUDIO_FOCUS);
-            registerReceiver(mOemFocusReceiver, f);
+            // Sent only by this app (K706RadioManager): not exported.
+            ContextCompat.registerReceiver(this, mOemFocusReceiver, f, ContextCompat.RECEIVER_NOT_EXPORTED);
         } catch (Exception e) {
             Log.w(TAG, "No se pudo registrar mOemFocusReceiver", e);
         }
@@ -876,6 +937,8 @@ public class RadioMediaService extends MediaBrowserServiceCompat {
                 // QS/OEM: el callback de frecuencia puede llegar tarde; refresco diferido por si la Activity no está viva.
             } else {
                 Log.w(TAG, "handleWidgetSeek: motor null tras maybeStartEngine (arranque en cola)");
+                // Cold start: queue the seek; flushPendingCommands() runs it once the engine is ready.
+                enqueueSkip(direction > 0 ? +1 : -1, false);
             }
         } catch (Exception e) {
             Log.w(TAG, "handleWidgetSeek(" + direction + ") falló", e);
@@ -1648,11 +1711,8 @@ public class RadioMediaService extends MediaBrowserServiceCompat {
             i.putExtra("artist", mNpArtist == null ? "" : mNpArtist);
             i.putExtra("song", mNpSong == null ? "" : mNpSong);
             i.putExtra("cover", mNpCoverUrl == null ? "" : mNpCoverUrl);
-            String before = sNowPlayingCover;
-            sNowPlayingCover = mNpCoverUrl;
-            sNowPlayingArtist = mNpArtist;
-            sNowPlayingSong = mNpSong;
-            sNowPlayingFreq = mNpFreqKhz;
+            String before = sNowPlaying.cover.isEmpty() ? null : sNowPlaying.cover;
+            sNowPlaying = new NowPlayingSnapshot(mNpFreqKhz, mNpArtist, mNpSong, mNpCoverUrl);
             com.example.openradiofm.ui.main.Forensics.logChange("service-song", "SERVICE", "song for CarLink: ["
                     + (mNpArtist == null ? "" : mNpArtist) + " / " + (mNpSong == null ? "" : mNpSong) + "] (" + mNpFreqKhz + " kHz)");
             if (mNpCoverUrl == null ? before != null : !mNpCoverUrl.equals(before)) {
@@ -1692,31 +1752,121 @@ public class RadioMediaService extends MediaBrowserServiceCompat {
     }
 
     /** Personal build: the station's logo for CarLink, scaled to at most 160 px; null when the station has none. */
-    private void updateNowPlayingLogo(@Nullable java.io.File logoFile) {
-        String key = (logoFile != null && logoFile.isFile())
-                ? logoFile.getAbsolutePath() + ":" + logoFile.lastModified() : null;
-        if (key == null ? mNpLogoKey == null : key.equals(mNpLogoKey)) return;
-        mNpLogoKey = key;
-        byte[] png = null;
-        if (key != null) {
-            try {
-                Bitmap b = BitmapFactory.decodeFile(logoFile.getAbsolutePath());
-                if (b != null) {
-                    int max = Math.max(b.getWidth(), b.getHeight());
-                    if (max > 160) {
-                        float f = 160f / max;
-                        b = Bitmap.createScaledBitmap(b, Math.max(1, Math.round(b.getWidth() * f)),
-                                Math.max(1, Math.round(b.getHeight() * f)), true);
-                    }
-                    java.io.ByteArrayOutputStream out = new java.io.ByteArrayOutputStream();
-                    b.compress(Bitmap.CompressFormat.PNG, 100, out);
-                    png = out.toByteArray();
-                }
-            } catch (Exception e) {
-                Log.w(TAG, "now-playing logo failed", e);
+    /** The station logo for CarLink's panel: at most 160 px, as PNG bytes. Off the main thread. */
+    @Nullable
+    private static byte[] carLinkLogoPng(@Nullable Bitmap stationArt) {
+        if (stationArt == null) return null;
+        try {
+            Bitmap b = stationArt;
+            int max = Math.max(b.getWidth(), b.getHeight());
+            if (max > 160) {
+                float f = 160f / max;
+                b = Bitmap.createScaledBitmap(b, Math.max(1, Math.round(b.getWidth() * f)),
+                        Math.max(1, Math.round(b.getHeight() * f)), true);
             }
+            java.io.ByteArrayOutputStream out = new java.io.ByteArrayOutputStream();
+            b.compress(Bitmap.CompressFormat.PNG, 100, out);
+            return out.toByteArray();
+        } catch (Exception e) {
+            Log.w(TAG, "now-playing logo failed", e);
+            return null;
         }
-        mNpLogoPng = png;
+    }
+
+    // ----------------------------------------------------------------- station logo, off the main thread
+
+    /** How often a cached logo is checked again on disk (a logo saved or removed meanwhile). */
+    private static final long LOGO_RECHECK_MS = 30_000L;
+
+    /** Everything a station's logo needs from disk and MediaStore; built on AppIoExecutor. */
+    private static final class LogoInfo {
+        final String key;             // freq|name|noLogo
+        final int freq;
+        @Nullable final java.io.File file;
+        final long mtime;
+        @Nullable final String artUri;
+        @Nullable final Bitmap stationArt; // the station's own logo (null: none)
+        @Nullable final Bitmap art;        // what the metadata shows: the station's logo, else the app's
+        @Nullable final byte[] carLinkPng;
+        final long checkedAt;
+
+        LogoInfo(String key, int freq, @Nullable java.io.File file, long mtime, @Nullable String artUri,
+                 @Nullable Bitmap stationArt, @Nullable Bitmap art, @Nullable byte[] carLinkPng, long checkedAt) {
+            this.key = key; this.freq = freq; this.file = file; this.mtime = mtime; this.artUri = artUri;
+            this.stationArt = stationArt; this.art = art; this.carLinkPng = carLinkPng; this.checkedAt = checkedAt;
+        }
+
+        /** Same picture: same file and mtime (or both none). */
+        String artKey() {
+            return file != null ? file.getAbsolutePath() + ":" + mtime : (art != null ? "app" : "none");
+        }
+    }
+
+    private volatile LogoInfo mLogoInfo;
+    /** The logo key the latest metadata update asked for; older resolves are dropped. */
+    private volatile String mLogoWantedKey;
+    private final java.util.Set<String> mLogoResolving =
+            java.util.Collections.synchronizedSet(new java.util.HashSet<>());
+    private volatile Bitmap mAppLogoArt;
+    /** The logo of the metadata published last (path+mtime), for the notification's change check. */
+    private volatile String mMetadataLogoKey;
+    private String mLastNotifiedLogoKey;
+
+    private void requestLogoResolve(final int freq, @Nullable final String name, final String key) {
+        if (!mLogoResolving.add(key)) return; // already on its way
+        final LogoInfo prev = mLogoInfo;
+        com.example.openradiofm.util.AppIoExecutor.execute(() -> {
+            LogoInfo info = null;
+            try {
+                info = resolveLogoInfo(freq, name, key, prev);
+            } catch (Throwable t) {
+                Log.w(TAG, "station logo lookup failed", t);
+            }
+            if (info == null) {
+                info = new LogoInfo(key, freq, null, 0L, null, null, appLogoArt(), null,
+                        android.os.SystemClock.elapsedRealtime());
+            }
+            final LogoInfo done = info;
+            mMainHandler.post(() -> {
+                mLogoResolving.remove(key);
+                if (sInstance != RadioMediaService.this) return; // destroyed meanwhile
+                if (!key.equals(mLogoWantedKey)) return;          // the station moved on: not ours any more
+                LogoInfo cur = mLogoInfo;
+                boolean changed = cur == null || !cur.key.equals(done.key)
+                        || !cur.artKey().equals(done.artKey())
+                        || (cur.artUri == null ? done.artUri != null : !cur.artUri.equals(done.artUri));
+                mLogoInfo = done;
+                if (changed) updateMetadataFromPrefs(freq);
+            });
+        });
+    }
+
+    /** Disk + MediaStore + decoding for one station's logo. Background thread only. */
+    private LogoInfo resolveLogoInfo(int freq, @Nullable String name, String key, @Nullable LogoInfo prev) {
+        long now = android.os.SystemClock.elapsedRealtime();
+        java.io.File file = resolveStationLogoFile(freq, name);
+        long mtime = file != null ? file.lastModified() : 0L;
+        // Same picture as before (a scrolling PS changes the key, rarely the file): reuse the decoded art.
+        if (prev != null && (file == null ? prev.file == null
+                : prev.file != null && file.getAbsolutePath().equals(prev.file.getAbsolutePath()) && mtime == prev.mtime)) {
+            return new LogoInfo(key, freq, file, mtime, prev.artUri, prev.stationArt, prev.art, prev.carLinkPng, now);
+        }
+        String artUri = file != null ? stationLogoUriStringForMetadata(file) : null;
+        Bitmap stationArt = decodeStationLogoBitmap(file);
+        Bitmap art = stationArt != null ? stationArt : appLogoArt();
+        return new LogoInfo(key, freq, file, mtime, artUri, stationArt, art, carLinkLogoPng(stationArt), now);
+    }
+
+    @Nullable
+    private Bitmap appLogoArt() {
+        Bitmap b = mAppLogoArt;
+        if (b == null) {
+            try {
+                b = BitmapFactory.decodeResource(getResources(), R.drawable.ic_app_logo);
+                mAppLogoArt = b;
+            } catch (Exception ignored) {}
+        }
+        return b;
     }
 
     /** 0-5 signal bars from the engine's RSSI, best-effort across tuners. */
@@ -1819,7 +1969,8 @@ public class RadioMediaService extends MediaBrowserServiceCompat {
                         if (song == null && com.example.openradiofm.ui.main.SongArt.failedRecently(radioText, names)) {
                             // No data for a moment: try this song again while it is still on, instead of never.
                             mMainHandler.postDelayed(() -> {
-                                if (text.equals(mNpLookedUpRt) && text.equals(mNpPicker.songText())) {
+                                if (forFreq == mNpFreqKhz && text.equals(mNpLookedUpRt)
+                                        && text.equals(mNpPicker.songText())) {
                                     com.example.openradiofm.ui.main.SongArt.note("SONG retrying after a failed lookup: " + text);
                                     lookupSong(text, names);
                                 }
@@ -1933,28 +2084,36 @@ public class RadioMediaService extends MediaBrowserServiceCompat {
             } else if (name != null && !name.trim().isEmpty() && !name.trim().matches("\\d+")) {
                 nameForLogo = name.trim();
             }
-            java.io.File logoFile = resolveStationLogoFile(freqKhz, nameForLogo);
-            String artUri = (logoFile != null && logoFile.isFile())
-                    ? stationLogoUriStringForMetadata(logoFile) : null;
+            // The logo comes from the cache filled on AppIoExecutor: no disk, MediaStore or decoding on
+            // this (usually main) thread, so RDS text updates never stall the screen.
+            final boolean noLogo = mStationNamePrefs != null && mStationNamePrefs.getBoolean("NO_LOGO_" + freqKhz, false);
+            final String logoKey = freqKhz + "|" + (nameForLogo == null ? "" : nameForLogo) + "|" + noLogo;
+            mLogoWantedKey = logoKey;
+            LogoInfo li = mLogoInfo;
+            if (li == null || !li.key.equals(logoKey)) {
+                requestLogoResolve(freqKhz, nameForLogo, logoKey);
+                // A new station: publish once its logo is ready (the resolve posts this update back).
+                // Same station, other name (a scrolling PS): keep its last logo until the check answers.
+                if (li == null || li.freq != freqKhz) return;
+            } else if (android.os.SystemClock.elapsedRealtime() - li.checkedAt > LOGO_RECHECK_MS) {
+                requestLogoResolve(freqKhz, nameForLogo, logoKey); // re-check in the background
+            }
+            java.io.File logoFile = li.file;
+            String artUri = li.artUri;
             if (artUri != null && !artUri.isEmpty()) {
                 builder.putString(MediaMetadataCompat.METADATA_KEY_ALBUM_ART_URI, artUri);
                 builder.putString(MediaMetadataCompat.METADATA_KEY_ART_URI, artUri);
                 builder.putString(MediaMetadataCompat.METADATA_KEY_DISPLAY_ICON_URI, artUri);
             }
-            Bitmap art = decodeStationLogoBitmap(logoFile);
-            if (art == null) {
-                // Fallback: si no hay logo descargado/local, publica al menos el logo de la app
-                // para que el widget multimedia muestre carátula en lugar de vacío.
-                try {
-                    art = BitmapFactory.decodeResource(getResources(), R.drawable.ic_app_logo);
-                } catch (Exception ignored) {}
-            }
+            // (The app's logo stands in when the station has none, so the widget isn't blank.)
+            Bitmap art = li.art;
             if (art != null) {
                 builder.putBitmap(MediaMetadataCompat.METADATA_KEY_ALBUM_ART, art);
                 builder.putBitmap(MediaMetadataCompat.METADATA_KEY_ART, art);
                 builder.putBitmap(MediaMetadataCompat.METADATA_KEY_DISPLAY_ICON, art);
             }
             mMediaSession.setMetadata(builder.build());
+            mMetadataLogoKey = li.artKey();
 
             // QuickFish / K706 launcher: el widget multimedia suele ignorar la carátula estándar y
             // depende de broadcasts OEM (ej. com.qf.musicplayer.action.UPDATE_ACTION).
@@ -1966,6 +2125,7 @@ public class RadioMediaService extends MediaBrowserServiceCompat {
                                 ? formatFrequency((live != null && live.freqKhz > 0) ? live.freqKhz : freqKhz)
                                 : "Radio FM",
                         logoFile,
+                        artUri,
                         mIsPlaying);
             } catch (Exception ignored) {}
 
@@ -1988,7 +2148,7 @@ public class RadioMediaService extends MediaBrowserServiceCompat {
                 // A new text: an obvious ad stays off CarLink's bar at once; the rest waits for its lookup.
                 if (!newRt.equals(mNpRt)) mNpRtHidden = com.example.openradiofm.ui.main.SongArt.adLike(newRt);
                 mNpRt = newRt;
-                updateNowPlayingLogo(logoFile);
+                mNpLogoPng = li.carLinkPng;
                 emitNowPlaying();
             } catch (Exception ignored) {}
         } catch (Exception e) {
@@ -1999,16 +2159,11 @@ public class RadioMediaService extends MediaBrowserServiceCompat {
     private void broadcastQfMediaWidgetUpdate(@NonNull String title,
                                               @NonNull String subtitle,
                                               @Nullable java.io.File logoFile,
+                                              @Nullable String logoUri,
                                               boolean isPlaying) {
-        // 1) Derivar path/uri de carátula (si existe)
-        String artPath = null;
-        String artUri = null;
-        try {
-            if (logoFile != null && logoFile.isFile()) {
-                artPath = logoFile.getAbsolutePath();
-                artUri = stationLogoUriStringForMetadata(logoFile);
-            }
-        } catch (Exception ignored) {}
+        // 1) Path/uri de carátula: ya resueltos fuera del hilo principal (LogoInfo); sin I/O aquí.
+        String artPath = logoFile != null ? logoFile.getAbsolutePath() : null;
+        String artUri = logoFile != null ? logoUri : null;
 
         // 2) Intent compat: el launcher gradient.black registra dinámicamente estos receivers.
         // En logcat se ve CustomMusicWidget escuchando com.qf.musicplayer.action.UPDATE_ACTION.
@@ -2224,7 +2379,11 @@ public class RadioMediaService extends MediaBrowserServiceCompat {
     }
 
     @Nullable
+    private final Object mLogoDecodeLock = new Object();
+
     private Bitmap decodeStationLogoBitmap(@Nullable java.io.File f) {
+        // Background resolves may overlap: one decode at a time (the last-logo cache below is shared).
+        synchronized (mLogoDecodeLock) {
         try {
             if (f == null || !f.isFile()) return null;
             final String path = f.getAbsolutePath();
@@ -2252,6 +2411,7 @@ public class RadioMediaService extends MediaBrowserServiceCompat {
             return bmp;
         } catch (Exception ignored) {
             return null;
+        }
         }
     }
 
@@ -2292,36 +2452,34 @@ public class RadioMediaService extends MediaBrowserServiceCompat {
     @Nullable
     private java.io.File resolveStationLogoFile(int freqKhz, @Nullable String rdsName) {
         if (freqKhz <= 0) return null;
+        // The user took this station's logo away (RadioRepository.removeCustomStationLogo): none here either.
+        if (mStationNamePrefs != null && mStationNamePrefs.getBoolean("NO_LOGO_" + freqKhz, false)) return null;
         try {
             java.io.File preferred = getPreferredRadioLogosDir();
             java.io.File legacy = new java.io.File("/sdcard/RadioLogos/");
+            java.io.File[] dirs = preferred.getAbsolutePath().equals(legacy.getAbsolutePath())
+                    || (preferred.getAbsolutePath() + "/").equals(legacy.getAbsolutePath())
+                    ? new java.io.File[] { preferred } : new java.io.File[] { preferred, legacy };
+            // Same names and order as RadioRepository.getLogoPath(): png, jpg, jpeg (either case).
+            String[] exts = { ".png", ".jpg", ".jpeg", ".PNG", ".JPG", ".JPEG" };
 
             String sanitizedName = (rdsName != null && !rdsName.isEmpty())
                     ? rdsName.replaceAll("[^a-zA-Z0-9]", "").toUpperCase()
                     : null;
 
-            // 1) Frecuencia + RDS
-            if (sanitizedName != null && !sanitizedName.isEmpty()) {
-                String fileName = freqKhz + "_" + sanitizedName + ".png";
-                java.io.File f1 = new java.io.File(preferred, fileName);
-                if (f1.exists()) return f1;
-                java.io.File f2 = new java.io.File(legacy, fileName);
-                if (f2.exists()) return f2;
+            // 1) Frecuencia + RDS, 2) solo frecuencia, 3) frecuencia corta
+            java.util.List<String> bases = new java.util.ArrayList<>();
+            if (sanitizedName != null && !sanitizedName.isEmpty()) bases.add(freqKhz + "_" + sanitizedName);
+            bases.add(String.valueOf(freqKhz));
+            bases.add(String.valueOf(freqKhz / 10));
+            for (String base : bases) {
+                for (java.io.File dir : dirs) {
+                    for (String ext : exts) {
+                        java.io.File f = new java.io.File(dir, base + ext);
+                        if (f.isFile()) return f;
+                    }
+                }
             }
-
-            // 2) Solo frecuencia
-            String fullName = freqKhz + ".png";
-            java.io.File full1 = new java.io.File(preferred, fullName);
-            if (full1.exists()) return full1;
-            java.io.File full2 = new java.io.File(legacy, fullName);
-            if (full2.exists()) return full2;
-
-            // 3) Frecuencia corta
-            String shortName = (freqKhz / 10) + ".png";
-            java.io.File short1 = new java.io.File(preferred, shortName);
-            if (short1.exists()) return short1;
-            java.io.File short2 = new java.io.File(legacy, shortName);
-            if (short2.exists()) return short2;
         } catch (Exception ignored) {}
         return null;
     }
@@ -2366,8 +2524,9 @@ public class RadioMediaService extends MediaBrowserServiceCompat {
     }
 
     private String formatFrequency(int freqKhz) {
-        // FM típico: 87500 -> 87.5
+        // FM típico: 87500 -> 87.5; AM (< 2000 kHz): 720 -> "720", not "0.7"
         if (freqKhz <= 0) return "---";
+        if (freqKhz < 2000) return String.valueOf(freqKhz);
         return String.format(java.util.Locale.US, "%.1f", freqKhz / 1000.0);
     }
 
@@ -2567,15 +2726,18 @@ public class RadioMediaService extends MediaBrowserServiceCompat {
         Bitmap logo = getSafeLogo();
 
         // V2.6: Master Guard for System IPC
-        if (title != null && title.equals(mLastNotifiedTitle) && 
+        // Logo: compare the published logo's path+mtime, not the pixels (sameAs() walked every pixel,
+        // and the controller hands back a fresh copy of the bitmap each time anyway).
+        String logoKey = logo == null ? null : mMetadataLogoKey;
+        if (title != null && title.equals(mLastNotifiedTitle) &&
             artist != null && artist.equals(mLastNotifiedArtist) &&
-            ((logo == null && mLastNotifiedLogo == null) || (logo != null && logo.sameAs(mLastNotifiedLogo)))) {
+            (logoKey == null ? mLastNotifiedLogoKey == null : logoKey.equals(mLastNotifiedLogoKey))) {
             return;
         }
 
         mLastNotifiedTitle = title;
         mLastNotifiedArtist = artist;
-        mLastNotifiedLogo = logo;
+        mLastNotifiedLogoKey = logoKey;
 
         if (!mayPostNotifications()) {
             return;
@@ -2591,8 +2753,8 @@ public class RadioMediaService extends MediaBrowserServiceCompat {
                     return s.rdsName.trim();
                 }
                 if (s != null && s.freqKhz > 0) {
-                    // Fallback simple a frecuencia formateada si no hay nombre
-                    return String.format(java.util.Locale.US, "%.1f", s.freqKhz / 1000.0);
+                    // Fallback simple a frecuencia formateada si no hay nombre (AM: "720 kHz")
+                    return s.freqKhz < 2000 ? s.freqKhz + " kHz" : formatFrequency(s.freqKhz);
                 }
             }
         } catch (Exception ignored) {}
@@ -2816,9 +2978,9 @@ public class RadioMediaService extends MediaBrowserServiceCompat {
         if (mPresetPrefs == null) return items;
 
         // Recorrer todas las bandas y slots para buscar frecuencias guardadas
-        // Asume BAND_FM1 a BAND_AM2 (0 a 4) y 6 slots por banda
+        // BAND_FM1 a BAND_AM2 (0 a 4), AppConstants.PRESETS_COUNT (18) slots por banda
         for (int b = 0; b < 5; b++) {
-            for (int s = 0; s < 6; s++) {
+            for (int s = 0; s < AppConstants.PRESETS_COUNT; s++) {
                 String key = "P" + (s + 1) + "_B" + b;
                 int f = mPresetPrefs.getInt(key, 0);
                 if (f > 0) {
@@ -2840,7 +3002,9 @@ public class RadioMediaService extends MediaBrowserServiceCompat {
                         items.add(new MediaBrowserCompat.MediaItem(
                                 new MediaDescriptionCompat.Builder()
                                         .setMediaId(vId)
-                                        .setTitle(name != null && !name.isEmpty() ? name : String.format(Locale.getDefault(), "%.1f MHz", f / 1000.0f))
+                                        .setTitle(name != null && !name.isEmpty() ? name
+                                                : f < 2000 ? f + " kHz" // AM: 720 kHz, not 0.7 MHz
+                                                : String.format(Locale.US, "%.1f MHz", f / 1000.0f))
                                         .setSubtitle("Favorite")
                                         .setExtras(extras)
                                         .build(),
@@ -3058,7 +3222,8 @@ public class RadioMediaService extends MediaBrowserServiceCompat {
             IntentFilter filter = new IntentFilter();
             filter.addAction("com.nwd.action.ACTION_KEY_VALUE");
             filter.addAction("com.nwd.action.ACTION_TEST_KEY");
-            registerReceiver(mQs6NwdKeyReceiver, filter);
+            // Sent by the NWD system apps: must stay exported.
+            ContextCompat.registerReceiver(this, mQs6NwdKeyReceiver, filter, ContextCompat.RECEIVER_EXPORTED);
             mQs6NwdKeyReceiverRegistered = true;
             Log.i(TAG, "QS6 NWD Key Bridge registrado en RadioMediaService");
         } catch (Exception e) {
