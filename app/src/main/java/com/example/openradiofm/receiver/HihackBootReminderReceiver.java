@@ -5,7 +5,6 @@ import android.content.Context;
 import android.content.Intent;
 
 import com.example.openradiofm.util.HiHackBootReminder;
-import com.example.openradiofm.util.AppIoExecutor;
 
 /**
  * Tras reinicio, muchas ROM apagan HiHack; no se puede volver a encender sin el usuario.
@@ -18,17 +17,9 @@ public class HihackBootReminderReceiver extends BroadcastReceiver {
         if (intent == null || !Intent.ACTION_BOOT_COMPLETED.equals(intent.getAction())) {
             return;
         }
-        final Context app = context.getApplicationContext();
-        final PendingResult pendingResult = goAsync();
-        AppIoExecutor.execute(() -> {
-            try {
-                Thread.sleep(18_000L);
-                HiHackBootReminder.markPendingIfHihackStillOff(app);
-            } catch (InterruptedException e) {
-                Thread.currentThread().interrupt();
-            } finally {
-                pendingResult.finish();
-            }
-        });
+        // No waiting here: sleeping 18 s inside goAsync() held the broadcast (and the shared IO thread)
+        // just for the ROM to settle. Mark the reminder pending now; MainActivity.onResume() ->
+        // HiHackBootReminder.onAppResumed() checks whether accessibility is really off before showing it.
+        HiHackBootReminder.markPendingAfterBoot(context.getApplicationContext());
     }
 }

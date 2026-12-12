@@ -63,9 +63,15 @@ public class RadioSessionController {
         dispatchStateToListener(listener, currentState);
     }
 
+    public void removeListener(@NonNull RadioSessionListener listener) {
+        listeners.remove(listener);
+    }
+
     public void play() {
-        updateState(currentState.freqKhz, currentState.band, true, false,
-                currentState.accOn, currentState.rdsName, currentState.rdsText, currentState.pty, currentState.pi);
+        synchronized (this) { // read-modify-write of currentState: one at a time
+            updateState(currentState.freqKhz, currentState.band, true, false,
+                    currentState.accOn, currentState.rdsName, currentState.rdsText, currentState.pty, currentState.pi);
+        }
         // Audio
         try {
             if (playbackManager != null) {
@@ -79,8 +85,10 @@ public class RadioSessionController {
     }
 
     public void pause() {
-        updateState(currentState.freqKhz, currentState.band, false, true,
-                currentState.accOn, currentState.rdsName, currentState.rdsText, currentState.pty, currentState.pi);
+        synchronized (this) { // read-modify-write of currentState: one at a time
+            updateState(currentState.freqKhz, currentState.band, false, true,
+                    currentState.accOn, currentState.rdsName, currentState.rdsText, currentState.pty, currentState.pi);
+        }
         try {
             if (playbackManager != null) {
                 playbackManager.setMute(true, true);
@@ -100,8 +108,10 @@ public class RadioSessionController {
     }
 
     public void setBand(int band) {
-        updateState(currentState.freqKhz, band, currentState.isPlaying, currentState.isMuted,
-                currentState.accOn, currentState.rdsName, currentState.rdsText, currentState.pty, currentState.pi);
+        synchronized (this) { // read-modify-write of currentState: one at a time
+            updateState(currentState.freqKhz, band, currentState.isPlaying, currentState.isMuted,
+                    currentState.accOn, currentState.rdsName, currentState.rdsText, currentState.pty, currentState.pi);
+        }
     }
 
     // endregion
@@ -111,13 +121,17 @@ public class RadioSessionController {
     public void onFrequencyChanged(int freqKhz) {
         // Al sintonizar otra frecuencia el PS/RDS anterior deja de ser válido; si lo conservamos,
         // MediaSession y logos resuelven nombres/archivos incorrectos hasta el siguiente RDS.
-        updateState(freqKhz, currentState.band, currentState.isPlaying, currentState.isMuted,
-                currentState.accOn, "", "", "", "");
+        synchronized (this) { // read-modify-write of currentState: one at a time
+            updateState(freqKhz, currentState.band, currentState.isPlaying, currentState.isMuted,
+                    currentState.accOn, "", "", "", "");
+        }
     }
 
     public void onBandChanged(int band) {
-        updateState(currentState.freqKhz, band, currentState.isPlaying, currentState.isMuted,
-                currentState.accOn, currentState.rdsName, currentState.rdsText, currentState.pty, currentState.pi);
+        synchronized (this) { // read-modify-write of currentState: one at a time
+            updateState(currentState.freqKhz, band, currentState.isPlaying, currentState.isMuted,
+                    currentState.accOn, currentState.rdsName, currentState.rdsText, currentState.pty, currentState.pi);
+        }
     }
 
     public void onStereoChanged(boolean stereo) {
@@ -125,18 +139,24 @@ public class RadioSessionController {
     }
 
     public void onRdsName(String name) {
-        updateState(currentState.freqKhz, currentState.band, currentState.isPlaying, currentState.isMuted,
-                currentState.accOn, name, currentState.rdsText, currentState.pty, currentState.pi);
+        synchronized (this) { // read-modify-write of currentState: one at a time
+            updateState(currentState.freqKhz, currentState.band, currentState.isPlaying, currentState.isMuted,
+                    currentState.accOn, name, currentState.rdsText, currentState.pty, currentState.pi);
+        }
     }
 
     public void onRdsText(String text) {
-        updateState(currentState.freqKhz, currentState.band, currentState.isPlaying, currentState.isMuted,
-                currentState.accOn, currentState.rdsName, text, currentState.pty, currentState.pi);
+        synchronized (this) { // read-modify-write of currentState: one at a time
+            updateState(currentState.freqKhz, currentState.band, currentState.isPlaying, currentState.isMuted,
+                    currentState.accOn, currentState.rdsName, text, currentState.pty, currentState.pi);
+        }
     }
 
     public void onRdsPty(String pty) {
-        updateState(currentState.freqKhz, currentState.band, currentState.isPlaying, currentState.isMuted,
-                currentState.accOn, currentState.rdsName, currentState.rdsText, pty, currentState.pi);
+        synchronized (this) { // read-modify-write of currentState: one at a time
+            updateState(currentState.freqKhz, currentState.band, currentState.isPlaying, currentState.isMuted,
+                    currentState.accOn, currentState.rdsName, currentState.rdsText, pty, currentState.pi);
+        }
     }
 
     public void onRdsStatus(boolean afEnabled, boolean taEnabled, boolean tpEnabled) {
@@ -144,13 +164,17 @@ public class RadioSessionController {
     }
 
     public void onRdsPi(String piCode) {
-        updateState(currentState.freqKhz, currentState.band, currentState.isPlaying, currentState.isMuted,
-                currentState.accOn, currentState.rdsName, currentState.rdsText, currentState.pty, piCode);
+        synchronized (this) { // read-modify-write of currentState: one at a time
+            updateState(currentState.freqKhz, currentState.band, currentState.isPlaying, currentState.isMuted,
+                    currentState.accOn, currentState.rdsName, currentState.rdsText, currentState.pty, piCode);
+        }
     }
 
     public void onAccChanged(boolean accOn) {
-        updateState(currentState.freqKhz, currentState.band, currentState.isPlaying, currentState.isMuted,
-                accOn, currentState.rdsName, currentState.rdsText, currentState.pty, currentState.pi);
+        synchronized (this) { // read-modify-write of currentState: one at a time
+            updateState(currentState.freqKhz, currentState.band, currentState.isPlaying, currentState.isMuted,
+                    accOn, currentState.rdsName, currentState.rdsText, currentState.pty, currentState.pi);
+        }
     }
 
     public void onDxLocalChanged(boolean isLocal) {
@@ -173,7 +197,8 @@ public class RadioSessionController {
 
     // region Internal helpers
 
-    private void updateState(
+    /** Callers read currentState and call this under synchronized (this), so no update is lost. */
+    private synchronized void updateState(
             int freqKhz,
             int band,
             boolean isPlaying,

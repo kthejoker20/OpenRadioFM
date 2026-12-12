@@ -18,4 +18,22 @@ public class FrequencyStateManager {
         }
         return changed;
     }
+
+    /** Frequency whose RDS FrequencyChangeCoordinator just reset (main thread), or -1. */
+    private volatile int mRdsResetFreq = -1;
+
+    /**
+     * FrequencyChangeCoordinator applied a station change (RDS reset, text cleared). The next full
+     * refresh for that frequency must not reset RDS again: by then the new station's PS/RT may be in.
+     */
+    public void noteRdsResetDone(int freq) {
+        mRdsResetFreq = freq;
+    }
+
+    /** True once if [freq]'s RDS was just reset by the frequency change (and forgets it). */
+    public boolean consumeRdsResetDone(int freq) {
+        if (freq <= 0 || mRdsResetFreq != freq) return false;
+        mRdsResetFreq = -1;
+        return true;
+    }
 }

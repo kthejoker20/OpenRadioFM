@@ -73,6 +73,28 @@ final class StreamRow {
         askLocationOnce(a);
     }
 
+    /** Activity paused: the half-second tick stops (nothing on screen to update). */
+    static void pause(MainActivity a) {
+        StreamRow r = sRow;
+        if (r != null && r.a == a) r.handler.removeCallbacks(r.tick);
+    }
+
+    /** Activity back in front: the tick runs again (one tick, never two). */
+    static void resume(MainActivity a) {
+        StreamRow r = sRow;
+        if (r == null || r.a != a) return;
+        r.handler.removeCallbacks(r.tick);
+        r.handler.post(r.tick);
+    }
+
+    /** Activity destroyed: stop the tick and let go of it (the static would keep it alive). */
+    static void release(MainActivity a) {
+        StreamRow r = sRow;
+        if (r == null || r.a != a) return;
+        r.handler.removeCallbacksAndMessages(null);
+        sRow = null;
+    }
+
     /** Location tells which station is on a frequency away from home: asked once; a "no" is respected. */
     private static void askLocationOnce(MainActivity a) {
         try {

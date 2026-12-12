@@ -50,6 +50,17 @@ public final class HiHackBootReminder {
     }
 
     /**
+     * BOOT_COMPLETED: mark the reminder pending without checking accessibility yet (right after boot
+     * the ROM may not have restored it). {@link #onAppResumed} clears it if HiHack is in fact on.
+     */
+    public static void markPendingAfterBoot(Context context) {
+        SharedPreferences p = prefs(context);
+        if (!p.getBoolean(PREF_BOOT_REMINDER, true)) return;
+        if (!p.getBoolean(PREF_EVER_ENABLED, false)) return;
+        p.edit().putBoolean(PREF_PENDING_AFTER_BOOT, true).apply();
+    }
+
+    /**
      * {@link MainActivity#onResume()}: sincroniza “ever enabled” y muestra el diálogo si hace falta.
      */
     public static void onAppResumed(Activity activity, SharedPreferences prefs) {

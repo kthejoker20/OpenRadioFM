@@ -32,8 +32,20 @@ public final class RadioActivityFileLogger {
     public static final String PREF_DEV_FILE_LOG_PROFILE = "pref_dev_activity_file_log_profile"; // 0..2
 
     private static final Object LOCK = new Object();
-    private static final SimpleDateFormat TS_FILE = new SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US);
-    private static final SimpleDateFormat TS_LINE = new SimpleDateFormat("HH:mm:ss.SSS", Locale.US);
+    // SimpleDateFormat is not thread-safe (log() runs on any thread): a new one per use.
+    private static String tsFile() {
+        return new SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(new Date());
+    }
+
+    private static String tsLine() {
+        return new SimpleDateFormat("HH:mm:ss.SSS", Locale.US).format(new Date());
+    }
+
+    /** Lines waiting to be written, in order; one drain task at a time on AppIoExecutor keeps the order. */
+    private static final java.util.concurrent.ConcurrentLinkedQueue<String> PENDING =
+            new java.util.concurrent.ConcurrentLinkedQueue<>();
+    private static final java.util.concurrent.atomic.AtomicBoolean DRAINING =
+            new java.util.concurrent.atomic.AtomicBoolean(false);
 
     /** Nombre del .log activo; evita carrera si {@code SharedPreferences} aún no ha hecho {@code apply}. */
     private static volatile String sBoundLogFileName;
@@ -114,7 +126,7 @@ public final class RadioActivityFileLogger {
                 p.edit().remove(PREF_DEV_LOG_FILE_NAME).commit();
                 return;
             }
-            String name = "radio_activity_" + TS_FILE.format(new Date()) + ".log";
+            String name = "radio_activity_" + tsFile() + ".log";
             sBoundLogFileName = name;
             if (!p.edit().putString(PREF_DEV_LOG_FILE_NAME, name).commit()) {
                 Log.e(TAG_FILE, "commit nombre log falló");
@@ -158,7 +170,7 @@ public final class RadioActivityFileLogger {
                 Log.w(TAG_FILE, "dumpLogcat: sin directorio");
                 return;
             }
-            File out = new File(dir, "logcat_dump_" + TS_FILE.format(new Date()) + ".txt");
+            File out = new File(dir, "logcat_dump_" + tsFile() + ".txt");
             Process proc = null;
             try {
                 proc = Runtime.getRuntime().exec(new String[]{"logcat", "-d", "-t", "1200", "-v", "threadtime"});
@@ -212,8 +224,30 @@ public final class RadioActivityFileLogger {
         if (getProfile(app) < requiredProfile) return;
         String t = tag != null ? tag : "APP";
         String m = message != null ? message : "";
+        // Time taken now (when it happened); the write itself goes off the calling (often main) thread.
+        PENDING.add("[" + tsLine() + "] " + t + ": " + m + "\n");
+        scheduleDrain(app);
+    }
 
+    private static void scheduleDrain(final Context app) {
+        if (!DRAINING.compareAndSet(false, true)) return; // a drain is already on its way
+        com.example.openradiofm.util.AppIoExecutor.execute(() -> {
+            try {
+                drain(app);
+            } finally {
+                DRAINING.set(false);
+                if (!PENDING.isEmpty()) scheduleDrain(app); // added after the last poll
+            }
+        });
+    }
+
+    private static void drain(Context app) {
         synchronized (LOCK) {
+            String first = PENDING.poll();
+            if (first == null) return;
+            StringBuilder batch = new StringBuilder(first);
+            for (String l; batch.length() < 64 * 1024 && (l = PENDING.poll()) != null; ) batch.append(l);
+            String line = batch.toString();
             try {
                 File dir = getDiagnosticLogDirectory(app);
                 if (dir == null) {
@@ -231,19 +265,16 @@ public final class RadioActivityFileLogger {
                     fileName = p.getString(PREF_DEV_LOG_FILE_NAME, null);
                 }
                 if (fileName == null || fileName.trim().isEmpty()) {
-                    fileName = "radio_activity_" + TS_FILE.format(new Date()) + ".log";
+                    fileName = "radio_activity_" + tsFile() + ".log";
                     sBoundLogFileName = fileName;
                     p.edit().putString(PREF_DEV_LOG_FILE_NAME, fileName).commit();
                 }
                 File out = new File(dir, fileName);
-                String line = "[" + TS_LINE.format(new Date()) + "] " + t + ": " + m + "\n";
-
-                FileWriter w = new FileWriter(out, true);
-                w.write(line);
-                w.flush();
-                w.close();
+                try (FileWriter w = new FileWriter(out, true)) {
+                    w.write(line);
+                }
             } catch (Exception e) {
-                Log.e(TAG_FILE, "log write fail tag=" + t, e);
+                Log.e(TAG_FILE, "log write fail", e);
             }
         }
     }

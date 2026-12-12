@@ -80,6 +80,10 @@ public final class Forensics {
         }
         else {
             DeepForensics.stop();
+            // Off means off: no logcat reader left running, and no remembered lines (a later "on"
+            // logs the current state again instead of skipping it as unchanged).
+            stopAppWarnings();
+            sLast.clear();
             // Personal build: switched off, the file is finished and closed, so a copy of it (an upload
             // to Drive) reads the whole of it; one made while the file was open came back with junk.
             final File dir = sDir;
@@ -118,10 +122,11 @@ public final class Forensics {
         if (dir != null) sDir = dir;
         if (!ENABLED || sDir == null) return;
         DeepForensics.start(sApp);
-        if (sAppLogStarted) return;
-        sAppLogStarted = true;
-        catchCrashes();
-        copyAppWarnings();
+        if (!sAppLogStarted) {
+            sAppLogStarted = true;
+            catchCrashes(); // once per process: it chains to Android's handler
+        }
+        copyAppWarnings(); // (re)started on every switch-on; a no-op while one is running
     }
 
     /** Personal build: everything written so far onto storage now (the stereo is shutting down). */
@@ -155,23 +160,46 @@ public final class Forensics {
     }
 
     /** The app's own log lines at warning level and above (an app may read its own), as [ANDROID] lines. */
-    private static void copyAppWarnings() {
+    private static synchronized void copyAppWarnings() {
+        if (sLogcat != null) return; // already copying
+        final Process p;
+        try {
+            p = Runtime.getRuntime().exec(new String[]{"logcat", "-v", "time", "-T", "1",
+                    "--pid=" + android.os.Process.myPid(), "*:W"});
+        } catch (Exception e) {
+            log("APP", "could not read the app's Android log: " + why(e));
+            return;
+        }
+        sLogcat = p;
         Thread t = new Thread(() -> {
-            try {
-                Process p = Runtime.getRuntime().exec(new String[]{"logcat", "-v", "time", "-T", "1",
-                        "--pid=" + android.os.Process.myPid(), "*:W"});
-                try (java.io.BufferedReader r = new java.io.BufferedReader(new java.io.InputStreamReader(p.getInputStream()))) {
-                    String line;
-                    while ((line = r.readLine()) != null) {
-                        if (!line.startsWith("---------")) log("ANDROID", line);
-                    }
+            try (java.io.BufferedReader r = new java.io.BufferedReader(new java.io.InputStreamReader(p.getInputStream()))) {
+                String line;
+                while ((line = r.readLine()) != null) {
+                    if (!line.startsWith("---------")) log("ANDROID", line);
                 }
             } catch (Exception e) {
-                log("APP", "could not read the app's Android log: " + why(e));
+                log("APP", "could not read the app's Android log: " + why(e)); // (nothing when off)
+            } finally {
+                synchronized (Forensics.class) {
+                    if (sLogcat == p) sLogcat = null;
+                }
+                try { p.destroy(); } catch (Exception ignored) {}
             }
         }, "forensics-logcat");
         t.setDaemon(true);
         t.start();
+    }
+
+    /** The running logcat copy, or null. */
+    private static Process sLogcat;
+
+    /** Switched off: end the logcat process (its reader thread then ends too). */
+    private static synchronized void stopAppWarnings() {
+        Process p = sLogcat;
+        sLogcat = null;
+        if (p != null) {
+            try { p.destroy(); } catch (Exception ignored) {}
+        }
     }
 
     /** One timestamped line: [area] what happened. */

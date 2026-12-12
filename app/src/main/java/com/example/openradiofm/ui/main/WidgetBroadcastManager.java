@@ -83,7 +83,8 @@ public class WidgetBroadcastManager {
     public void sendUpdate(Context context, int freq, int band,
                            String rdsName, int presetIdx, boolean isStereo,
                            RadioRepository repo, RadioEngine engine) {
-        mPendingCtx = context;
+        // Application context: the coalesced send may run after the Activity that asked is gone.
+        mPendingCtx = context != null ? context.getApplicationContext() : null;
         mPendingFreq = freq;
         mPendingBand = band;
         mPendingRdsName = rdsName;

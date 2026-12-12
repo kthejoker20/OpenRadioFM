@@ -30,6 +30,7 @@ final class PsScroll {
         counts.clear();
         last = "";
         lastAt = 0;
+        countsSince = 0;
     }
 
     /** The station's own names seen so far (pieces shown again and again), for dropping "on The HOG!". */

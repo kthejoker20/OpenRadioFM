@@ -537,6 +537,7 @@ public class ScanManager {
 
     /** VXX: Alimentado desde MainActivity.onSignalUpdate durante el escaneo. */
     public void onSignalUpdate(int rssi, int snr) {
+        if (offMain(() -> onSignalUpdate(rssi, snr))) return;
         mLastRssi = rssi;
         mLastSnr = snr;
         tryAcceptCurrentSpdCandidate("signal");
@@ -544,18 +545,21 @@ public class ScanManager {
 
     /** SPD autoscan: pista de validez (stereo/lock). */
     public void onStereoChanged(boolean stereo) {
+        if (offMain(() -> onStereoChanged(stereo))) return;
         mLastStereo = stereo;
         tryAcceptCurrentSpdCandidate("stereo");
     }
 
     /** SPD autoscan: TP suele ser señal fuerte de identidad durante scan. */
     public void onRdsStatus(boolean tpEnabled) {
+        if (offMain(() -> onRdsStatus(tpEnabled))) return;
         mLastTp = tpEnabled;
         tryAcceptCurrentSpdCandidate("rds_status");
     }
 
     /** SPD autoscan: PI/PTY/PS confirmado cuentan como identidad RDS. */
     public void onRdsIdentity(String value) {
+        if (offMain(() -> onRdsIdentity(value))) return;
         if (value != null && !value.trim().isEmpty() && !"0".equals(value.trim())) {
             mLastHasRdsIdentity = true;
             tryAcceptCurrentSpdCandidate("rds_identity");
@@ -566,6 +570,7 @@ public class ScanManager {
      * VXX: Llamar desde MainActivity.onFrequencyChanged mientras el motor está escaneando.
      */
     public void onScanFrequencyChanged(int freqKhz) {
+        if (offMain(() -> onScanFrequencyChanged(freqKhz))) return;
         if (!mIsScanning) return;
         if (freqKhz <= 0) return;
         final int prevScanFreq = mLastScanFreq;
@@ -604,7 +609,7 @@ public class ScanManager {
 
         // Actualizar UI del diálogo si existe
         if (mTvScanFreq != null) {
-            mTvScanFreq.setText(String.format(java.util.Locale.US, "%.2f MHz", (double) freqKhz / 1000.0));
+            mTvScanFreq.setText(freqLabel(freqKhz));
         }
         if (mTvScanStatus != null) {
             mTvScanStatus.setText(mActivity.getString(R.string.scanning));
@@ -649,6 +654,7 @@ public class ScanManager {
      * VXX: Llamar desde MainActivity cuando se confirma PS (mejor que onRdsName "crudo").
      */
     public void onScanPsConfirmed(int freqKhz, String psName) {
+        if (offMain(() -> onScanPsConfirmed(freqKhz, psName))) return;
         if (!mIsScanning) return;
         if (freqKhz <= 0) return;
         if (psName == null) return;
@@ -836,6 +842,30 @@ public class ScanManager {
 
     private static final int AM_BAND_START_KHZ = 530, AM_BAND_END_KHZ = 1710;
 
+    /** The scan dialog's frequency: "720 kHz" on AM, "97.30 MHz" on FM. */
+    static String freqLabel(int khz) {
+        return khz < 2000 ? khz + " kHz" : String.format(java.util.Locale.US, "%.2f MHz", khz / 1000.0);
+    }
+
+    /**
+     * Engine callbacks come from Binder / poll threads. Everything here (pending map, captured list,
+     * dialog views, adapter) is main-thread only: re-post [r] there and return true when off it.
+     */
+    private boolean offMain(Runnable r) {
+        if (Looper.myLooper() == Looper.getMainLooper()) return false;
+        mMainHandler.post(r);
+        return true;
+    }
+
+    /** Activity destroyed: no delayed scan steps may run against it, and its dialog must not leak. */
+    public void release() {
+        mMainHandler.removeCallbacksAndMessages(null);
+        try {
+            if (mAutoScanDialog != null && mAutoScanDialog.isShowing()) mAutoScanDialog.dismiss();
+        } catch (Exception ignored) {}
+        mAutoScanDialog = null;
+    }
+
     private static String freqText(int khz) {
         return khz < 2000 ? khz + " kHz" : String.format(java.util.Locale.US, "%.1f", khz / 1000.0);
     }
@@ -886,6 +916,19 @@ public class ScanManager {
             // 530 is where the scan tuned to start, not where a seek stopped.
             if (p.freqKhz == mLastScanFreq && p.freqKhz != AM_BAND_START_KHZ) {
                 acceptStation(p.freqKhz, freqText(p.freqKhz));
+                p.accepted = true;
+            } else {
+                mPendingByKey.remove(normalizeKey(p.freqKhz));
+            }
+            return;
+        }
+
+        if (isFmBandUi() && mSlowSeekAutoScan && mActivity.mEngine instanceof MT8163Engine) {
+            // MT8163 (HCN) never reports RSSI/SNR, so the signal test below would drop every station
+            // without RDS. As on AM: a station is where the seek stopped and stayed. 87.5 is where the
+            // scan tuned to start, not where a seek stopped.
+            if (p.freqKhz == mLastScanFreq && p.freqKhz != FM_BAND_START_KHZ) {
+                acceptStation(p.freqKhz, rdsWaitingLabel());
                 p.accepted = true;
             } else {
                 mPendingByKey.remove(normalizeKey(p.freqKhz));
@@ -1042,7 +1085,7 @@ public class ScanManager {
                 try { mActivity.refreshPresetButtons(); } catch (Exception ignored) {}
             });
             if (mTvScanStatus != null) {
-                final String label = (bestName != null && !bestName.trim().isEmpty()) ? bestName.trim() : (freqKhz / 1000.0) + " MHz";
+                final String label = (bestName != null && !bestName.trim().isEmpty()) ? bestName.trim() : freqLabel(freqKhz);
                 mTvScanStatus.setText(mActivity.getString(R.string.autoscan_saved_to_preset, (slot + 1), label));
             }
         } catch (Exception ignored) {}
@@ -1110,7 +1153,7 @@ public class ScanManager {
         if (mTvScanTitle != null) mTvScanTitle.setText(mActivity.getString(R.string.autoscan_results_title));
         if (mTvScanStatus != null) mTvScanStatus.setText(mActivity.getString(R.string.scan_completed));
         if (mLastScanFreq > 0 && mTvScanFreq != null) {
-            mTvScanFreq.setText(String.format(java.util.Locale.US, "%.2f MHz", (double) mLastScanFreq / 1000.0));
+            mTvScanFreq.setText(freqLabel(mLastScanFreq));
         }
         if (mBtnStopScan != null) {
             mBtnStopScan.setText(mActivity.getString(R.string.close));

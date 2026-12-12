@@ -143,8 +143,20 @@ final class MainActivityBootstrap {
     }
 
     private static void maybeRequestStoragePermission(MainActivity a) {
-        if (a.checkSelfPermission(
-                android.Manifest.permission.READ_EXTERNAL_STORAGE) != android.content.pm.PackageManager.PERMISSION_GRANTED) {
+        if (a.checkStoragePermissions()) return;
+        final int granted = android.content.pm.PackageManager.PERMISSION_GRANTED;
+        boolean legacyRead = a.checkSelfPermission(android.Manifest.permission.READ_EXTERNAL_STORAGE) == granted;
+        if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.TIRAMISU) {
+            // 13+: READ_EXTERNAL_STORAGE alone is never granted any more, so asking for only it showed
+            // nothing and asked again on every launch. Ask for READ_MEDIA_IMAGES (plus the legacy one,
+            // for frameworks that report 13 but only know it); either is enough for reading logos.
+            if (legacyRead || a.checkSelfPermission(android.Manifest.permission.READ_MEDIA_IMAGES) == granted) return;
+            a.requestPermissions(new String[] { android.Manifest.permission.READ_MEDIA_IMAGES,
+                    android.Manifest.permission.READ_EXTERNAL_STORAGE }, 100);
+            return;
+        }
+        // Not requestStoragePermissions(): its request code opens the Save/Load dialog when granted.
+        if (!legacyRead) {
             a.requestPermissions(new String[] { android.Manifest.permission.READ_EXTERNAL_STORAGE }, 100);
         }
     }

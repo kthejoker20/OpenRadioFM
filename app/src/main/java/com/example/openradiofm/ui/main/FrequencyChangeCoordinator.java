@@ -55,6 +55,12 @@ public final class FrequencyChangeCoordinator {
     }
 
     void handleFrequencyChange(int freq) {
+        // Binder / engine poll threads call this too: the pending-heavy fields and the runnable are
+        // main-thread only, so runPendingFrequencyChangeHeavy() never sees a half-written pair.
+        if (android.os.Looper.myLooper() != android.os.Looper.getMainLooper()) {
+            mHost.getMainHandler().post(() -> handleFrequencyChange(freq));
+            return;
+        }
         if (freq == mHost.getLastFreqKhz()) {
             return;
         }
@@ -169,6 +175,8 @@ public final class FrequencyChangeCoordinator {
             // La limpieza visual ya se hace más abajo dentro de runOnHostUiThread().
             mHost.getRdsManager().reset(false);
         }
+        // The status poll's full refresh for this station must not reset RDS a second time.
+        if (mHost.getFreqStateManager() != null) mHost.getFreqStateManager().noteRdsResetDone(freq);
 
         OnlineStreamManager osm = mHost.getOnlineStreamManager();
         if (osm != null && (osm.isPlaying() || osm.isLoading())) {
@@ -223,7 +231,8 @@ public final class FrequencyChangeCoordinator {
         Log.d(TAG, "Frequency changed to " + freq + " - UI Reset triggered");
 
         if (mHost.getMediaSessionManager() != null) {
-            String title = (freq / 1000.0) + " MHz";
+            String title = freq < 2000 ? freq + " kHz" // AM: "720 kHz"
+                    : String.format(java.util.Locale.US, "%.1f MHz", freq / 1000.0);
             mHost.getMediaSessionManager().updateMetadata(title, "OpenRadioFM", null);
         }
 

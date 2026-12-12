@@ -474,8 +474,10 @@ public class PresetManager {
         String key = "P" + (slot + 1) + "_B" + band;
         mPrefs.edit().putInt(key, freq).apply();
 
-        // 2. Actualizar cache local si es la banda actual
-        mPresets[slot] = freq;
+        // 2. Actualizar cache local si es la banda actual (autoscan writes other bands too: their
+        // slots must not show up on the current band's buttons)
+        final boolean currentBand = band == mActivity.mCurrentBand;
+        if (currentBand) mPresets[slot] = freq;
 
         // 3. Guardar nombre personalizado si se proporciona
         if (name != null && !name.isEmpty() && mRepository != null) {
@@ -483,7 +485,7 @@ public class PresetManager {
         }
 
         // 4. Refrescar visualmente el botón
-        updateCardVisuals(slot, freq, band);
+        if (currentBand) updateCardVisuals(slot, freq, band);
     }
 
     /**
@@ -589,6 +591,14 @@ public class PresetManager {
      * V18.6.2: Cleanup to avoid memory leaks and pending callbacks.
      */
     public void release() {
+        // Loop-mirror logos are Glide targets too: cancel them before the lists are dropped.
+        android.content.Context appCtx = mActivity.getApplicationContext();
+        for (int i = 0; i < mPresetsCount; i++) {
+            for (LoopMirror m : mLoopMirrors[i]) {
+                if (m.iv == null) continue;
+                try { Glide.with(appCtx).clear(m.iv); } catch (Exception ignored) {}
+            }
+        }
         clearLoopMirrors();
         // V18.6.3: Glide handles this automatically, but if we clear, 
         // we MUST use the view context and NOT the activity to avoid crashes 

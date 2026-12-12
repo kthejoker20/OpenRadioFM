@@ -133,9 +133,12 @@ public class HistoryManager {
 
             ArrayAdapter<String> adapter = new ArrayAdapter<>(mActivity, R.layout.item_fav_file_row,
                     R.id.tvFavFileName, names);
+            final AlertDialog[] picker = new AlertDialog[1];
             if (lv != null) {
                 lv.setAdapter(adapter);
                 lv.setOnItemClickListener((parent, itemView, which, id) -> {
+                    // A choice made: the picker goes (it stayed open behind the restart prompt).
+                    try { if (picker[0] != null) picker[0].dismiss(); } catch (Exception ignored) {}
                     try {
                         applyMenuOptionsFromJson(finalFiles[which]);
                         mActivity.showStyledToast(String.format(mActivity.getString(R.string.backup_loaded), finalFiles[which].getName()));
@@ -146,6 +149,7 @@ public class HistoryManager {
                 });
             }
             AlertDialog dialog = new AlertDialog.Builder(mActivity).setView(dialogView).create();
+            picker[0] = dialog;
             if (btnCancel != null) btnCancel.setOnClickListener(v -> dialog.dismiss());
             Window window = dialog.getWindow();
             if (window != null) {
@@ -347,32 +351,36 @@ public class HistoryManager {
     private void applyFullBackupFromZip(File zip, File targetDir, android.app.Dialog progress,
                                           java.util.concurrent.atomic.AtomicBoolean cancelled) throws Exception {
 
-        ZipInputStream zis = new ZipInputStream(new BufferedInputStream(new FileInputStream(zip)));
-        ZipEntry ze;
         String stateJson = null;
         int filesDone = 0;
-        while ((ze = zis.getNextEntry()) != null) {
-            if (cancelled != null && cancelled.get()) {
-                try { zis.close(); } catch (Exception ignored) {}
-                throw new Exception("Cancelled");
+        final String logoRoot = targetDir.getCanonicalPath() + File.separator;
+        try (ZipInputStream zis = new ZipInputStream(new BufferedInputStream(new FileInputStream(zip)))) {
+            ZipEntry ze;
+            while ((ze = zis.getNextEntry()) != null) {
+                if (cancelled != null && cancelled.get()) throw new Exception("Cancelled");
+                String name = ze.getName();
+                if ("state.json".equals(name)) {
+                    java.io.ByteArrayOutputStream baos = new java.io.ByteArrayOutputStream();
+                    copy(zis, baos);
+                    stateJson = baos.toString("UTF-8");
+                } else if (name.startsWith("RadioLogos/") && !ze.isDirectory()) {
+                    String fileName = name.substring("RadioLogos/".length());
+                    File out = new File(targetDir, fileName);
+                    // Zip Slip: an entry like "RadioLogos/../../x" must not land outside the logo folder.
+                    if (fileName.isEmpty() || !out.getCanonicalPath().startsWith(logoRoot)) {
+                        Log.w(TAG, "backup: skipped unsafe entry " + name);
+                        zis.closeEntry();
+                        continue;
+                    }
+                    try (OutputStream os = new BufferedOutputStream(new FileOutputStream(out))) {
+                        copy(zis, os);
+                    }
+                    filesDone++;
+                    updateProgressDialog(progress, "Restoring logos… " + filesDone, -1);
+                }
+                zis.closeEntry();
             }
-            String name = ze.getName();
-            if ("state.json".equals(name)) {
-                java.io.ByteArrayOutputStream baos = new java.io.ByteArrayOutputStream();
-                copy(zis, baos);
-                stateJson = baos.toString("UTF-8");
-            } else if (name.startsWith("RadioLogos/") && !ze.isDirectory()) {
-                String fileName = name.substring("RadioLogos/".length());
-                File out = new File(targetDir, fileName);
-                OutputStream os = new BufferedOutputStream(new FileOutputStream(out));
-                copy(zis, os);
-                os.close();
-                filesDone++;
-                updateProgressDialog(progress, "Restoring logos… " + filesDone, -1);
-            }
-            zis.closeEntry();
         }
-        zis.close();
         if (stateJson != null) {
             org.json.JSONObject root = new org.json.JSONObject(stateJson);
             if (root.has("RadioPresets")) applyPrefsObject("RadioPresets", root.getJSONObject("RadioPresets"), false);
@@ -404,7 +412,9 @@ public class HistoryManager {
                     total == 0 ? 0 : (int) (((i + 1) * 100f) / total));
             ZipEntry ze = new ZipEntry(prefix + f.getName());
             zos.putNextEntry(ze);
-            copy(new BufferedInputStream(new FileInputStream(f)), zos);
+            try (InputStream in = new BufferedInputStream(new FileInputStream(f))) {
+                copy(in, zos);
+            }
             zos.closeEntry();
         }
     }

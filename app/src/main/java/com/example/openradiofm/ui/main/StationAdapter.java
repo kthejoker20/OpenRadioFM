@@ -57,7 +57,7 @@ public class StationAdapter extends RecyclerView.Adapter<StationAdapter.StationV
     @Override
     public void onBindViewHolder(@NonNull StationViewHolder h, int p) {
         ScannedStation s = mCapturedList.get(p);
-        h.freq.setText(String.format(java.util.Locale.US, "%.2f MHz", s.frequency / 1000.0f));
+        h.freq.setText(ScanManager.freqLabel(s.frequency)); // AM: "720 kHz"
         String rdsS = mActivity.getString(R.string.scan_rds_searching);
         String rdsW = mActivity.getString(R.string.selective_scan_waiting_rds);
         h.name.setText(s.name != null && !s.name.isEmpty() ? s.name : rdsS);

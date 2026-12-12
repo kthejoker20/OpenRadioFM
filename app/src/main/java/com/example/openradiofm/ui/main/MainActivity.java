@@ -282,6 +282,8 @@ public class MainActivity extends AppCompatActivity implements RadioUiHost {
     HardwareManager mHardwareManager;
     WidgetBroadcastManager mWidgetBroadcastManager; // V23.0: Desacoplamiento de widgets OEM
     RadioSessionController mSessionController;
+    /** Kept so onDestroy can remove it from the shared controller. */
+    private RadioSessionListener mSessionListener;
 
     // V11: RDS PI Database Identification
     private com.example.openradiofm.data.source.RdsDatabase mRdsDb;
@@ -688,9 +690,25 @@ public class MainActivity extends AppCompatActivity implements RadioUiHost {
                 final String name = mPendingPresetName;
 
                 com.example.openradiofm.util.AppIoExecutor.execute(() -> {
+                    // Sized first, then decoded at most ~600 px (as assignStationLogoFromFile): a
+                    // full-size camera photo would not fit in memory.
+                    android.graphics.BitmapFactory.Options opts = new android.graphics.BitmapFactory.Options();
+                    opts.inJustDecodeBounds = true;
+                    try (java.io.InputStream is = getContentResolver().openInputStream(selectedUri)) {
+                        if (is == null) return;
+                        android.graphics.BitmapFactory.decodeStream(is, null, opts);
+                    } catch (Exception e) {
+                        Log.e(TAG, "Error leyendo tamaño del logo de preset", e);
+                        return;
+                    }
+                    opts.inSampleSize = 1;
+                    while (opts.outWidth / opts.inSampleSize > 600 || opts.outHeight / opts.inSampleSize > 600) {
+                        opts.inSampleSize *= 2;
+                    }
+                    opts.inJustDecodeBounds = false;
                     try (java.io.InputStream is = getContentResolver().openInputStream(selectedUri)) {
                         if (is != null) {
-                            android.graphics.Bitmap bitmap = android.graphics.BitmapFactory.decodeStream(is);
+                            android.graphics.Bitmap bitmap = android.graphics.BitmapFactory.decodeStream(is, null, opts);
                             if (bitmap != null) {
                                 assignStationLogoFromBitmap(slot, freq, name, bitmap);
                             }
@@ -1019,13 +1037,15 @@ public class MainActivity extends AppCompatActivity implements RadioUiHost {
                             getSharedPreferences("RadioStationNames", Context.MODE_PRIVATE)
                     );
                     // Listener opcional: refrescar algunos elementos de UI cuando cambie el estado global
-                    mSessionController.addListener(state -> {
+                    if (mSessionListener != null) mSessionController.removeListener(mSessionListener);
+                    mSessionListener = state -> {
                         // Por ahora solo sincronizamos banda/frecuencia b├ísicos si el engine est├í listo
                         if (state != null && mEngine != null) {
                             mLastFreq = state.freqKhz > 0 ? state.freqKhz : mLastFreq;
                             mCurrentBand = state.band;
                         }
-                    });
+                    };
+                    mSessionController.addListener(mSessionListener);
                 }
             } catch (Exception e) {
                 Log.w(TAG, "No se pudo inicializar RadioSessionController en MainActivity", e);
@@ -1516,6 +1536,12 @@ public class MainActivity extends AppCompatActivity implements RadioUiHost {
         if (mStereoPanel == null) mStereoPanel = new StereoPanel(this);
         mIdleArt.start();
         mStereoPanel.start();
+        StreamRow.resume(this);
+        // HiHack reminder: shown here (not by sleeping in the boot receiver) once accessibility is
+        // really found off after a boot.
+        try {
+            com.example.openradiofm.util.HiHackBootReminder.onAppResumed(this, mPrefs);
+        } catch (Exception ignored) {}
         // K706 Root Edition: al volver al frente, empujar estado al widget OEM para que se “despierte”.
         pushOemWidgetStateOnAppOpenIfPossible();
     }
@@ -1524,6 +1550,8 @@ public class MainActivity extends AppCompatActivity implements RadioUiHost {
     protected void onPause() {
         mIdleArt.stop();
         if (mStereoPanel != null) mStereoPanel.stop();
+        StreamRow.pause(this);
+        haltFrequencyTicker();
         if (mLifecycleCoordinator != null) mLifecycleCoordinator.onPause();
         super.onPause();
     }
@@ -1659,6 +1687,16 @@ public class MainActivity extends AppCompatActivity implements RadioUiHost {
     @Override
     protected void onDestroy() {
         if (mFrequencyChangeCoordinator != null) mFrequencyChangeCoordinator.cancelPendingHeavy();
+        // Background UI work started by this Activity checks the generation: none may land after this.
+        if (isFinishing()) mUiWorkGeneration.incrementAndGet();
+        haltFrequencyTicker();
+        StreamRow.release(this);
+        if (mWidgetBroadcastManager != null) mWidgetBroadcastManager.invalidate();
+        if (mSessionController != null && mSessionListener != null) {
+            // The controller is shared (process-wide): its listener would keep this Activity alive.
+            mSessionController.removeListener(mSessionListener);
+            mSessionListener = null;
+        }
         super.onDestroy();
         if (mLifecycleCoordinator != null) mLifecycleCoordinator.onDestroy();
         // QS6: el cliente experimental de KernelService se mantiene vivo entre aperturas del menú de ingeniería,
@@ -2736,6 +2774,12 @@ public class MainActivity extends AppCompatActivity implements RadioUiHost {
         mFreqTickerKhz = cur;
         mFreqTickerHandler.removeCallbacks(mFreqTickerRunnable);
         mFreqTickerHandler.post(mFreqTickerRunnable);
+    }
+
+    /** Pause/destroy: stop the ticker whatever its state (stopFrequencyTicker() skips when idle). */
+    private void haltFrequencyTicker() {
+        mFreqTickerRunning = false;
+        mFreqTickerHandler.removeCallbacksAndMessages(null);
     }
 
     public void stopFrequencyTicker() {

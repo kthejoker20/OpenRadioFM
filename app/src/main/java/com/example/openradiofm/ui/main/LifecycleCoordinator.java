@@ -154,6 +154,7 @@ public class LifecycleCoordinator {
             mHost.setOnlineStreamManagerRef(null);
         }
 
+        if (mHost.getScanManager() != null) mHost.getScanManager().release();
         if (mHost.getPresetManager() != null) mHost.getPresetManager().release();
         if (mHost.getLogoManager() != null) mHost.getLogoManager().release();
         if (mHost.getRdsManager() != null) mHost.getRdsManager().release();

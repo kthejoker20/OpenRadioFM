@@ -36,6 +36,8 @@ final class IdleArt {
     private ImageView mArt;
     private android.widget.TextView mSong, mArtist;
     private Drawable mCopiedFrom;
+    /** The root background mLayer's copy was made from. */
+    private Drawable mBgCopiedFrom;
     private boolean mShown, mSwallowing, mRunning;
 
     private final Runnable mIdle = this::idle;
@@ -210,8 +212,12 @@ final class IdleArt {
         ImageView bg = mActivity.findViewById(R.id.ivDynamicBackground);
         if (root != null) {
             Drawable d = root.getBackground();
-            Drawable copy = d != null && d.getConstantState() != null ? d.getConstantState().newDrawable() : null;
-            if (mLayer.getBackground() == null || copy != null) mLayer.setBackground(copy != null ? copy : new android.graphics.drawable.ColorDrawable(0xFF000000));
+            // Only when the screen's background really changed (this runs every second).
+            if (mLayer.getBackground() == null || d != mBgCopiedFrom) {
+                mBgCopiedFrom = d;
+                Drawable copy = d != null && d.getConstantState() != null ? d.getConstantState().newDrawable() : null;
+                if (mLayer.getBackground() == null || copy != null) mLayer.setBackground(copy != null ? copy : new android.graphics.drawable.ColorDrawable(0xFF000000));
+            }
         }
         Drawable art = bg != null && bg.getVisibility() == View.VISIBLE ? bg.getDrawable() : null;
         // Idle: show the art brighter than behind the menus (the live background keeps its own, dimmer

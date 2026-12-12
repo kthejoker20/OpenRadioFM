@@ -758,6 +758,11 @@ public class LogoManager {
             // Contexto de aplicación: en onDestroy / recreación por layout, Glide.with(Activity)
             // lanza "You cannot start a load for a destroyed activity".
             Context appCtx = mActivity.getApplicationContext();
+            if (mDynamicBgTarget != null) {
+                // Its callback holds this manager (and the Activity): cancel and drop it.
+                try { Glide.with(appCtx).clear(mDynamicBgTarget); } catch (Exception ignored) {}
+                mDynamicBgTarget = null;
+            }
             if (mBackgroundTarget != null) {
                 Glide.with(appCtx).clear(mBackgroundTarget);
                 mBackgroundTarget = null;

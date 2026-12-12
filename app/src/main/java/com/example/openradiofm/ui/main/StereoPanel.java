@@ -40,6 +40,8 @@ public final class StereoPanel {
 
     private final MainActivity mActivity;
     private final Handler mHandler = new Handler(Looper.getMainLooper());
+    /** One instance, so stop() can tell whether SongArt.sLog is still this panel's. */
+    private final java.util.function.Consumer<String> mLogHook = this::logLine;
     private boolean mRunning;
     /** Last headlight state applied; null until the first reading. */
     private Boolean mLightsOn;
@@ -88,7 +90,7 @@ public final class StereoPanel {
         Forensics.load(mActivity);
         if (mActivity.mRepository != null) Forensics.init(mActivity, mActivity.mRepository.getPreferredLogoDir());
         Forensics.log("APP", "screen opened | net " + Forensics.net());
-        SongArt.sLog = this::logLine;
+        SongArt.sLog = mLogHook;
         // Personal build: the Recent button (only in the layout that has it).
         android.view.View recent = mActivity.findViewById(com.example.openradiofm.R.id.btnRecent);
         if (recent != null) recent.setOnClickListener(v -> RecentSongsDialog.show(mActivity));
@@ -110,7 +112,10 @@ public final class StereoPanel {
 
     public void stop() {
         mRunning = false;
-        mHandler.removeCallbacks(mTick);
+        // Everything on this handler: the tick and separateEqualLevels()'s delayed write too.
+        mHandler.removeCallbacksAndMessages(null);
+        // SongArt's log hook points at this panel (and through it the Activity): drop it if still ours.
+        if (SongArt.sLog == mLogHook) SongArt.sLog = null;
         try {
             mActivity.getContentResolver().unregisterContentObserver(mBrightnessObserver);
             mActivity.getContentResolver().unregisterContentObserver(mLevelsObserver);

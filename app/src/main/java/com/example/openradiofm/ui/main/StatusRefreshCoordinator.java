@@ -24,7 +24,9 @@ public class StatusRefreshCoordinator {
     }
 
     public void refreshRadioStatus() {
-        if (mHost.getRadioEngine() == null) return;
+        // One read: the engine can be swapped (or nulled in onDestroy) while this poll runs.
+        final com.example.openradiofm.data.source.RadioEngine engine = mHost.getRadioEngine();
+        if (engine == null) return;
 
         long now = System.currentTimeMillis();
         final boolean shouldUpdateDataUi = (now - mLastDataActivityUiTime) >= DATA_ACTIVITY_UI_INTERVAL_MS;
@@ -42,9 +44,9 @@ public class StatusRefreshCoordinator {
         boolean isStreaming = mHost.getOnlineStreamManager() != null
                 && (mHost.getOnlineStreamManager().isPlaying() || mHost.getOnlineStreamManager().isLoading());
 
-        if (mHost.getPlaybackManager() != null && mHost.getRadioEngine() != null &&
-            ("MTK8259_8667".equals(mHost.getRadioEngine().getEngineName()) ||
-             ("MT8163".equals(mHost.getRadioEngine().getEngineName())
+        if (mHost.getPlaybackManager() != null && engine != null &&
+            ("MTK8259_8667".equals(engine.getEngineName()) ||
+             ("MT8163".equals(engine.getEngineName())
                      && (mHost.getRadioPresets().getBoolean("pref_mt8163_global_stream_mute", true)
                      || mHost.getRadioPresets().getBoolean("pref_mt8163_mcu_direct", false))))) {
             AudioManager am = (AudioManager) mHost.getHostContext().getSystemService(Context.AUDIO_SERVICE);
@@ -72,12 +74,12 @@ public class StatusRefreshCoordinator {
             }
         }
 
-        int freq = isStreaming ? mHost.getLastFreqKhz() : mHost.getRadioEngine().getCurrentFreq();
+        int freq = isStreaming ? mHost.getLastFreqKhz() : engine.getCurrentFreq();
         if (freq <= 0) return;
 
-        int band = isStreaming ? mHost.getUiCurrentBand() : mHost.getRadioEngine().getCurrentBand();
-        boolean isStereo = isStreaming || mHost.getRadioEngine().isStereo();
-        boolean isLocal = !isStreaming && mHost.getRadioEngine().isDxLocal();
+        int band = isStreaming ? mHost.getUiCurrentBand() : engine.getCurrentBand();
+        boolean isStereo = isStreaming || engine.isStereo();
+        boolean isLocal = !isStreaming && engine.isDxLocal();
 
         boolean stateChanged = (mHost.getFreqStateManager() != null)
                 ? mHost.getFreqStateManager().shouldFullRefresh(freq, band) : true;
@@ -128,17 +130,25 @@ public class StatusRefreshCoordinator {
          * pintar el PS antiguo en tvFrequency (V3 muestra el PS ahí) — p. ej. "ANTENA 2" pegado al zapping.
          * Encadenamos el trabajo en background después del reset y forzamos MHz hasta nuevo PS fiable.
          */
+        // FrequencyChangeCoordinator already reset RDS for this station: RDS that arrived since then
+        // (PS/RT of the new station) must not be wiped by this poll's refresh a moment later.
+        final boolean rdsAlreadyReset = mHost.getFreqStateManager() != null
+                && mHost.getFreqStateManager().consumeRdsResetDone(fFreq);
         mHost.runOnHostUiThread(() -> {
-            if (mHost.getRdsManager() != null) mHost.getRdsManager().reset(true);
+            if (mHost.isHostFinishing() || mHost.isHostDestroyed()) return;
+            if (!rdsAlreadyReset && mHost.getRdsManager() != null) mHost.getRdsManager().reset(true);
             mHost.clearStationLogoUi();
             if (mHost.getUiController() != null) {
-                mHost.getUiController().updateRDS("");
+                if (!rdsAlreadyReset) mHost.getUiController().updateRDS("");
                 mHost.getUiController().updateFrequency(fFreq, "", fIsAm);
             } else {
                 mHost.updateFrequencyDisplay(fFreq, "");
             }
 
-            mHost.getStationInfoExecutor().execute(() -> {
+            // onDestroy shuts the executor down and nulls it: execute() would throw (or NPE).
+            final java.util.concurrent.ExecutorService exec = mHost.getStationInfoExecutor();
+            if (exec == null || exec.isShutdown()) return;
+            exec.execute(() -> {
             if (mHost.isHostFinishing() || mHost.isHostDestroyed()) return;
             if (seq != mHost.getLastStationInfoRequestedSeq()) return;
             final boolean qs6TransitionActive = mHost.isQs6TransitionGuardActive();
@@ -146,7 +156,7 @@ public class StatusRefreshCoordinator {
             RadioStation station = null;
             if (mHost.getRadioRepository() != null && !mHost.isUiScanning()) {
                 String livePs = null;
-                if (!qs6TransitionActive && !fIsStreaming && mHost.getRdsManager() != null && mHost.getRadioEngine() != null && fFreq == mHost.getRadioEngine().getCurrentFreq()) {
+                if (!qs6TransitionActive && !fIsStreaming && mHost.getRdsManager() != null && engine != null && fFreq == engine.getCurrentFreq()) {
                     String cn = mHost.getRdsManager().getConfirmedName();
                     if (cn != null && !cn.trim().isEmpty()) {
                         livePs = cn.trim();
@@ -227,14 +237,14 @@ public class StatusRefreshCoordinator {
                 }
 
                 if (mHost.getMediaSessionManager() != null) {
-                    float freqDisplay = fFreq / 1000.0f;
-                    String freqStr = String.format(java.util.Locale.US, "%.1f MHz", freqDisplay);
+                    String freqStr = fFreq < 2000 ? fFreq + " kHz" // AM: "720 kHz"
+                            : String.format(java.util.Locale.US, "%.1f MHz", fFreq / 1000.0f);
                     mHost.getMediaSessionManager().updateMetadata(rdsName, freqStr, null);
                 }
 
                 mHost.syncLocDxButtonVisual(fIsLocal);
                 mHost.sendWidgetUpdate(fFreq, fBand, rdsName);
-                mHost.refreshStereoIndicatorUi(fIsStreaming || (mHost.getRadioEngine() != null && mHost.getRadioEngine().isStereo()));
+                mHost.refreshStereoIndicatorUi(fIsStreaming || (engine != null && engine.isStereo()));
             });
         });
         });

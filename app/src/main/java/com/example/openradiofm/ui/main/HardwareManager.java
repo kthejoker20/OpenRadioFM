@@ -44,7 +44,9 @@ public class HardwareManager {
         RadioEngine engine = mActivity.mEngine;
         if (engine instanceof K706Engine) {
             IntentFilter filter = new IntentFilter("com.qf.action.BT_STATE");
-            mActivity.registerReceiver(mBtStateReceiver, filter);
+            // Sent by the QuickFish system app (another package): exported, flag explicit (Android 14+).
+            androidx.core.content.ContextCompat.registerReceiver(mActivity, mBtStateReceiver, filter,
+                    androidx.core.content.ContextCompat.RECEIVER_EXPORTED);
             Log.d(TAG, "BT_STATE receiver registrado (plataforma K706)");
         } else {
             Log.d(TAG, "BT_STATE receiver omitido (engine no es K706: "
