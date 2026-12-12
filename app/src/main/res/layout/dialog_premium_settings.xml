@@ -398,6 +398,56 @@
                 android:layout_height="wrap_content" />
         </LinearLayout>
 
+        <!-- Idle screen: show only the album art after N seconds (personal build) -->
+        <LinearLayout
+            android:id="@+id/rowIdleArt"
+            style="@style/SettingsRowStyle"
+            android:orientation="vertical">
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="horizontal"
+                android:gravity="center_vertical">
+                <LinearLayout
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:orientation="vertical">
+                    <TextView
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:text="Show only album art when idle"
+                        android:textColor="@color/white"
+                        android:textSize="16sp" />
+                    <TextView
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="2dp"
+                        android:text="After no touch for a while, hide everything but the cover/logo and song."
+                        android:textColor="#888888"
+                        android:textSize="11sp" />
+                    <TextView
+                        android:id="@+id/tvSummaryIdleArt"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="4dp"
+                        android:textColor="#AAAAAA"
+                        android:textSize="12sp"
+                        tools:text="After 30 seconds" />
+                </LinearLayout>
+                <androidx.appcompat.widget.SwitchCompat
+                    android:id="@+id/swIdleArt"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content" />
+            </LinearLayout>
+            <SeekBar
+                android:id="@+id/seekIdleArt"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="6dp"
+                android:max="29" />
+        </LinearLayout>
+
         <!-- Radio avanzado -->
         <TextView
             style="@style/DialogSubheaderText"

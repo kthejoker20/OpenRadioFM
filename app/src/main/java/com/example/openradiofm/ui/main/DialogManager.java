@@ -20,6 +20,7 @@ import android.widget.EditText;
 import android.widget.GridView;
 import android.widget.ImageView;
 import android.widget.ListView;
+import android.widget.SeekBar;
 import android.widget.TextView;
 import android.widget.Toast;
 import android.graphics.BitmapFactory;
@@ -591,6 +592,40 @@ public class DialogManager {
                 mActivity.mPrefs.edit().putBoolean(SignalMeterCoordinator.PREF_USE_BARS, checked).apply();
                 bindSwitchSummary(tvSummarySignalMeterBars, checked);
                 mActivity.applySignalMeterPreferenceFromSettings();
+            });
+        }
+
+        // Idle-art: on/off switch + a 10..300 s slider (steps of 10). Off = screen never hides.
+        androidx.appcompat.widget.SwitchCompat swIdleArt = dialog.findViewById(R.id.swIdleArt);
+        SeekBar seekIdleArt = dialog.findViewById(R.id.seekIdleArt);
+        TextView tvSummaryIdleArt = dialog.findViewById(R.id.tvSummaryIdleArt);
+        if (swIdleArt != null && seekIdleArt != null && tvSummaryIdleArt != null) {
+            boolean idleOn = mActivity.mPrefs.getBoolean(IdleArt.PREF_ENABLED, true);
+            int idleSecs = mActivity.mPrefs.getInt(IdleArt.PREF_SECS, IdleArt.DEFAULT_SECS);
+            if (idleSecs < IdleArt.MIN_SECS) idleSecs = IdleArt.MIN_SECS;
+            if (idleSecs > IdleArt.MAX_SECS) idleSecs = IdleArt.MAX_SECS;
+            seekIdleArt.setProgress((idleSecs - IdleArt.MIN_SECS) / IdleArt.STEP_SECS);
+            swIdleArt.setChecked(idleOn);
+            seekIdleArt.setEnabled(idleOn);
+            setIdleArtSummary(tvSummaryIdleArt, idleOn, idleSecs);
+
+            swIdleArt.setOnCheckedChangeListener((bv, checked) -> {
+                mActivity.mPrefs.edit().putBoolean(IdleArt.PREF_ENABLED, checked).apply();
+                seekIdleArt.setEnabled(checked);
+                int secs = seekIdleArt.getProgress() * IdleArt.STEP_SECS + IdleArt.MIN_SECS;
+                setIdleArtSummary(tvSummaryIdleArt, checked, secs);
+                mActivity.idleArt().onSettingChanged();
+            });
+            seekIdleArt.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
+                @Override public void onProgressChanged(SeekBar sb, int progress, boolean fromUser) {
+                    int secs = progress * IdleArt.STEP_SECS + IdleArt.MIN_SECS;
+                    mActivity.mPrefs.edit().putInt(IdleArt.PREF_SECS, secs).apply();
+                    setIdleArtSummary(tvSummaryIdleArt, swIdleArt.isChecked(), secs);
+                    if (!fromUser) return;
+                    mActivity.idleArt().onSettingChanged();
+                }
+                @Override public void onStartTrackingTouch(SeekBar sb) {}
+                @Override public void onStopTrackingTouch(SeekBar sb) { mActivity.idleArt().onSettingChanged(); }
             });
         }
 
@@ -1609,6 +1644,12 @@ public class DialogManager {
         if (tv == null) return;
         tv.setText(on ? mActivity.getString(R.string.settings_value_on)
                 : mActivity.getString(R.string.settings_value_off));
+    }
+
+    /** Idle-art summary: "Off — screen stays on" or "After N seconds". */
+    private void setIdleArtSummary(TextView tv, boolean on, int secs) {
+        if (tv == null) return;
+        tv.setText(on ? "After " + secs + " seconds" : "Off — screen stays on");
     }
 
     private void bindSaveHistorySummary(TextView tv, boolean on) {

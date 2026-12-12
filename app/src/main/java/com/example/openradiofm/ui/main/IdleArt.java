@@ -21,7 +21,10 @@ import com.example.openradiofm.R;
  * touched; the copy follows the art (a new song's cover) while it is up.
  */
 final class IdleArt {
-    static final long IDLE_MS = 30_000;
+    /** Settings: on/off, and the idle delay in seconds (10..300, steps of 10). Default 30 s, on. */
+    static final String PREF_ENABLED = "pref_idle_art_enabled";
+    static final String PREF_SECS = "pref_idle_art_secs";
+    static final int DEFAULT_SECS = 30, MIN_SECS = 10, MAX_SECS = 300, STEP_SECS = 10;
     private static final long FADE_MS = 500, FOLLOW_MS = 1_000;
 
     private final MainActivity mActivity;
@@ -37,6 +40,30 @@ final class IdleArt {
 
     IdleArt(MainActivity activity) {
         mActivity = activity;
+    }
+
+    /** On/off from settings; off means the screen never hides. */
+    private boolean enabled() {
+        return mActivity.mPrefs == null || mActivity.mPrefs.getBoolean(PREF_ENABLED, true);
+    }
+
+    /** The idle delay in ms, read live from settings (clamped to 10..300 s). */
+    private long idleMs() {
+        int secs = mActivity.mPrefs == null ? DEFAULT_SECS : mActivity.mPrefs.getInt(PREF_SECS, DEFAULT_SECS);
+        if (secs < MIN_SECS) secs = MIN_SECS;
+        if (secs > MAX_SECS) secs = MAX_SECS;
+        return secs * 1000L;
+    }
+
+    /** Called when the setting changes, so a new delay or an off-switch takes effect at once. */
+    void onSettingChanged() {
+        if (!mRunning) return;
+        if (!enabled()) {
+            if (mShown) hide();
+            mHandler.removeCallbacks(mIdle);
+        } else {
+            restartTimer();
+        }
     }
 
     void start() {
@@ -74,11 +101,11 @@ final class IdleArt {
 
     private void restartTimer() {
         mHandler.removeCallbacks(mIdle);
-        if (mRunning) mHandler.postDelayed(mIdle, IDLE_MS);
+        if (mRunning && enabled()) mHandler.postDelayed(mIdle, idleMs());
     }
 
     private void idle() {
-        if (!mRunning || mShown) return;
+        if (!mRunning || mShown || !enabled()) return;
         if (mActivity.isFinishing() || mActivity.isDestroyed()) return;
         // A menu, a dialog or the number pad is open, or a scan runs: look again later.
         if (!mActivity.hasWindowFocus() || mActivity.isUiScanning()) {
@@ -92,7 +119,7 @@ final class IdleArt {
         mLayer.setVisibility(View.VISIBLE);
         mLayer.animate().alpha(1f).setDuration(FADE_MS).start();
         mHandler.postDelayed(mFollow, FOLLOW_MS);
-        Forensics.log("SCREEN", "idle " + IDLE_MS / 1000 + " s: only the background art shown");
+        Forensics.log("SCREEN", "idle " + idleMs() / 1000 + " s: only the background art shown");
     }
 
     private void hide() {
