@@ -78,7 +78,9 @@ public class PlaybackManager {
     public void registerMediaReceiver() {
         if (mMediaReceiverRegistered) return;
         try {
-            mContext.registerReceiver(mMediaControlReceiver, new IntentFilter(ACTION_MEDIA_CONTROL));
+            // Only our own app sends ACTION_MEDIA_CONTROL: not exported (required flag on Android 14+).
+            androidx.core.content.ContextCompat.registerReceiver(mContext, mMediaControlReceiver,
+                    new IntentFilter(ACTION_MEDIA_CONTROL), androidx.core.content.ContextCompat.RECEIVER_NOT_EXPORTED);
             mMediaReceiverRegistered = true;
             Log.d(TAG, "MediaControlReceiver registrado");
         } catch (Exception e) {
@@ -218,10 +220,23 @@ public class PlaybackManager {
             if (!isQs6 && !is8259 && !skipForcePlay) {
                 serviceIntent.setAction(com.example.openradiofm.service.RadioMediaService.ACTION_FORCE_PLAY);
             }
-            if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.O) {
-                mContext.startForegroundService(serviceIntent);
-            } else {
-                mContext.startService(serviceIntent);
+            // A running service just takes the command (startService is allowed then, even in the
+            // background). Starting it as an FGS while backgrounded throws on Android 12+; never let
+            // that escape setMute(false), or unmuting FM would crash.
+            try {
+                if (com.example.openradiofm.service.RadioMediaService.isRunning()
+                        || android.os.Build.VERSION.SDK_INT < android.os.Build.VERSION_CODES.O) {
+                    mContext.startService(serviceIntent);
+                } else {
+                    mContext.startForegroundService(serviceIntent);
+                }
+            } catch (Exception e) {
+                Log.w(TAG, "setMute(false): no se pudo arrancar/avisar RadioMediaService (¿app en 2º plano?)", e);
+                try {
+                    mContext.startService(serviceIntent);
+                } catch (Exception e2) {
+                    Log.w(TAG, "setMute(false): startService también bloqueado; FM sigue sin MediaSession", e2);
+                }
             }
         }
 

@@ -517,21 +517,19 @@ public class RadioServiceController {
                     targetIdx = 4;
                     break; // TopWay TS
                 case 6:
-                    targetIdx = 7; // Mediatek 8259/8667
-                    break; 
+                    // Mediatek 8259/8667 (TS dual bind). It has no row in getAllProviders(), so the old
+                    // targetIdx = 7 failed the bounds check below and the engine never started.
+                    tryStartTsEngine();
+                    return;
                 case 7:
                     targetIdx = 2; // Standard
-                    break; // Mediatek 8259/8667
+                    break;
                 default:
                     targetIdx = -1;
                     break;
             }
 
             if (targetIdx >= 0 && targetIdx < allProviders.length) {
-                if (targetIdx == 7) {
-                   tryStartTsEngine();
-                   return;
-                }
                 if (bindToProvider(allProviders[targetIdx])) {
                     Log.d(TAG, "Forzando motor manual índice: " + engineIdx + " (Provider " + targetIdx + ")");
                     return;
@@ -634,8 +632,9 @@ public class RadioServiceController {
         if (engineIdx == 1) return MainActivity.FmMode.FM_K706;
         if (engineIdx == 2) return MainActivity.FmMode.FM_QS6;
         if (engineIdx >= 3 && engineIdx <= 5) return MainActivity.FmMode.FM_MT8163;
-        if (engineIdx == 6) return MainActivity.FmMode.FM_BASICO;
-        if (engineIdx == 7) return MainActivity.FmMode.FM_8259_8667;
+        // Same order as DialogManager.showEngineSelector(): 6 = MTK8259/8667, 7 = Standard.
+        if (engineIdx == 6) return MainActivity.FmMode.FM_8259_8667;
+        if (engineIdx == 7) return MainActivity.FmMode.FM_BASICO;
         if (engineIdx == 8) return MainActivity.FmMode.FM_JANCAR_IVI;
 
         // Si es Automático (0), intentamos detectar el hardware

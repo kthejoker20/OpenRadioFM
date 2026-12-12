@@ -45,6 +45,22 @@ public class OnlineStreamManager {
 
     private final Context mContext;
     private final Handler mMainHandler = new Handler(Looper.getMainLooper());
+    /**
+     * Bumped whenever a stream starts, stops or is torn down. Work that finishes later (a playlist
+     * resolve on a background thread, the 2 s error retry) checks it and gives up if it is stale.
+     */
+    private final java.util.concurrent.atomic.AtomicInteger mStreamSeq = new java.util.concurrent.atomic.AtomicInteger();
+
+    /**
+     * Drops every pending timer of this manager (120 ms ExoPlayer release, 450 ms FM restore, 2 s
+     * error retry, silence fallback, posted stops) and starts a new generation. The handler is ours
+     * alone. Thread-safe. Returns the new generation.
+     */
+    private int cancelPendingAndBumpSeq() {
+        mMainHandler.removeCallbacksAndMessages(null);
+        mFallbackArmed = false;
+        return mStreamSeq.incrementAndGet();
+    }
     private final PlaybackManager mPlaybackManager;
     private ExoPlayer mExoPlayer;
     private String mCurrentStreamUrl;
@@ -164,7 +180,8 @@ public class OnlineStreamManager {
     }
 
     public OnlineStreamManager(Context context, PlaybackManager playbackManager) {
-        this.mContext = context;
+        // Application context: this manager outlives an Activity recreation; don't pin the Activity.
+        this.mContext = context.getApplicationContext();
         this.mPlaybackManager = playbackManager;
     }
 
@@ -181,24 +198,30 @@ public class OnlineStreamManager {
         // V18.6.5: Si la URL es una playlist M3U/PLS, resolver en segundo plano
         // antes de iniciar ExoPlayer. Los ficheros .m3u son simples listas de texto
         // con la URL real del stream, que ExoPlayer no sabe interpretar directamente.
+        final int seq = cancelPendingAndBumpSeq();
         String lowerUrl = url.toLowerCase();
         if (lowerUrl.endsWith(".m3u") || lowerUrl.endsWith(".pls")) {
             Log.d(TAG, "Detectada playlist (" + url + "), resolviendo URL real...");
             mIsLoading = true;
             updateUI();
             AppIoExecutor.execute(() -> {
-                if (mContext instanceof android.app.Activity) {
-                    android.app.Activity a = (android.app.Activity) mContext;
-                    if (a.isFinishing() || a.isDestroyed()) return;
-                }
+                if (seq != mStreamSeq.get()) return; // stopped or replaced before we even started
                 String resolved = resolvePlaylistUrl(url);
+                // Main-looper handler that is not mMainHandler: a later cancel must not be what
+                // decides; the generation check does (a stop/new stream in the meantime wins).
                 if (resolved != null && !resolved.isEmpty()) {
                     Log.d(TAG, "Playlist resuelta: " + resolved);
-                    // Volver al hilo principal para iniciar ExoPlayer  
-                    new android.os.Handler(android.os.Looper.getMainLooper()).post(() -> startStreamDirect(resolved));
+                    new android.os.Handler(android.os.Looper.getMainLooper()).post(() -> {
+                        if (seq != mStreamSeq.get()) {
+                            Log.d(TAG, "Playlist resuelta pero el stream ya se canceló: no se reproduce");
+                            return;
+                        }
+                        startStreamDirect(resolved);
+                    });
                 } else {
                     Log.e(TAG, "No se pudo resolver la playlist: " + url);
                     new android.os.Handler(android.os.Looper.getMainLooper()).post(() -> {
+                        if (seq != mStreamSeq.get()) return;
                         mIsLoading = false;
                         updateUI();
                         if (mListener != null) mListener.onStreamError("No se pudo leer la playlist M3U");
@@ -216,39 +239,50 @@ public class OnlineStreamManager {
      * la primera URL de stream válida. Debe llamarse desde un hilo de fondo.
      */
     private String resolvePlaylistUrl(String playlistUrl) {
+        java.net.HttpURLConnection conn = null;
         try {
             java.net.URL u = new java.net.URL(playlistUrl);
-            java.net.HttpURLConnection conn = (java.net.HttpURLConnection) u.openConnection();
+            conn = (java.net.HttpURLConnection) u.openConnection();
             conn.setConnectTimeout(5000);
             conn.setReadTimeout(5000);
             conn.setInstanceFollowRedirects(true);
-            java.io.BufferedReader reader = new java.io.BufferedReader(
-                    new java.io.InputStreamReader(conn.getInputStream()));
-            String line;
-            while ((line = reader.readLine()) != null) {
-                line = line.trim();
-                // M3U: líneas que empiezan por http son URLs de stream
-                if (line.startsWith("http://") || line.startsWith("https://")) {
-                    reader.close();
-                    conn.disconnect();
-                    return line;
-                }
-                // PLS: File1=http://...
-                if (line.startsWith("File") && line.contains("=")) {
-                    String val = line.substring(line.indexOf("=") + 1).trim();
-                    if (val.startsWith("http://") || val.startsWith("https://")) {
-                        reader.close();
-                        conn.disconnect();
-                        return val;
+            // The reader is closed on every path (return, exception); the connection in finally.
+            try (java.io.BufferedReader reader = new java.io.BufferedReader(
+                    new java.io.InputStreamReader(conn.getInputStream()))) {
+                String line;
+                while ((line = reader.readLine()) != null) {
+                    line = line.trim();
+                    // M3U: líneas que empiezan por http son URLs de stream
+                    if (line.startsWith("http://") || line.startsWith("https://")) {
+                        return line;
+                    }
+                    // PLS: File1=http://...
+                    if (line.startsWith("File") && line.contains("=")) {
+                        String val = line.substring(line.indexOf("=") + 1).trim();
+                        if (val.startsWith("http://") || val.startsWith("https://")) {
+                            return val;
+                        }
                     }
                 }
             }
-            reader.close();
-            conn.disconnect();
         } catch (Exception e) {
             Log.e(TAG, "Error resolviendo playlist: " + playlistUrl, e);
+        } finally {
+            if (conn != null) {
+                try { conn.disconnect(); } catch (Exception ignored) {}
+            }
         }
         return null;
+    }
+
+    /** Icecast's usual non-standard ports (8000-9999), read from the URL itself. */
+    private static boolean isNonStandardIcecastPort(String url) {
+        try {
+            int port = new java.net.URL(url).getPort();
+            return port >= 8000 && port < 10000;
+        } catch (Exception e) {
+            return false;
+        }
     }
 
     private void startStreamDirect(String url) {
@@ -262,8 +296,14 @@ public class OnlineStreamManager {
         // V18.6.5: Normalización de URL para maximizar compatibilidad en radios chinas.
         // Muchos servidores Icecast en puertos no estándar (ej: 8222) tienen certificados SSL
         // que fallan en hardware antiguo o Android < 9. Forzamos HTTP si detectamos estos puertos.
+        // A new stream supersedes everything pending from the last one (deferred release, FM restore,
+        // retry, silence fallback). The old ExoPlayer is still released below by stopStreamInternal(false).
+        cancelPendingAndBumpSeq();
+        // The FM restore that would have cleared this was just cancelled; a new stream is no handoff.
+        sMt8163FmHandoffInProgress = false;
+
         String normalizedUrl;
-        if (url.startsWith("https://") && (url.contains(":8") || url.contains(":9"))) {
+        if (url.startsWith("https://") && isNonStandardIcecastPort(url)) {
             Log.w(TAG, "Forzando HTTP para puerto Icecast no estándar: " + url);
             normalizedUrl = url.replace("https://", "http://");
         } else {
@@ -384,8 +424,9 @@ public class OnlineStreamManager {
                     mIsPlaying = false;
                     if (!mFallbackArmed) armSilenceFallback(SILENCE_FALLBACK_MS);
                     updateUI();
+                    final int retrySeq = mStreamSeq.get();
                     mMainHandler.postDelayed(() -> {
-                        if (mExoPlayer == null) return;
+                        if (mExoPlayer == null || retrySeq != mStreamSeq.get()) return;
                         try {
                             mExoPlayer.seekToDefaultPosition();
                             mExoPlayer.prepare();
@@ -435,6 +476,8 @@ public class OnlineStreamManager {
     }
 
     public void stopStream() {
+        // A playlist still resolving must not start playing after this stop.
+        mStreamSeq.incrementAndGet();
         // ExoPlayer debe crearse, pararse y liberarse en el mismo hilo (típicamente principal).
         // K706 (y otros): onFrequencyChanged llega desde el binder AIDL; stopStream() desde ahí
         // dejaba el player sin liberar bien y al abrir otro stream podían sonar dos a la vez.
@@ -467,12 +510,15 @@ public class OnlineStreamManager {
         try {
             if (mt8163) {
                 if (notifyMt8163DeferredHcn) sMt8163FmHandoffInProgress = true;
-                Intent handoff = new Intent(mContext, RadioMediaService.class);
-                handoff.setAction(RadioMediaService.ACTION_MT8163_FM_HANDOFF);
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                    mContext.startForegroundService(handoff);
-                } else {
-                    mContext.startService(handoff);
+                // Running service: in-process (no FGS start while backgrounded behind CarLink).
+                if (!RadioMediaService.deliverMt8163FmHandoff()) {
+                    Intent handoff = new Intent(mContext, RadioMediaService.class);
+                    handoff.setAction(RadioMediaService.ACTION_MT8163_FM_HANDOFF);
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                        mContext.startForegroundService(handoff);
+                    } else {
+                        mContext.startService(handoff);
+                    }
                 }
             }
         } catch (Exception e) {
@@ -528,12 +574,14 @@ public class OnlineStreamManager {
                 try {
                     if (mPlaybackManager != null && mPlaybackManager.getEngine() != null
                             && "MT8163".equals(mPlaybackManager.getEngine().getEngineName())) {
-                        Intent done = new Intent(mContext, RadioMediaService.class);
-                        done.setAction(RadioMediaService.ACTION_MT8163_FM_HANDOFF_COMPLETE);
-                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                            mContext.startForegroundService(done);
-                        } else {
-                            mContext.startService(done);
+                        if (!RadioMediaService.deliverMt8163FmHandoffComplete(false, false)) {
+                            Intent done = new Intent(mContext, RadioMediaService.class);
+                            done.setAction(RadioMediaService.ACTION_MT8163_FM_HANDOFF_COMPLETE);
+                            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                                mContext.startForegroundService(done);
+                            } else {
+                                mContext.startService(done);
+                            }
                         }
                     }
                 } catch (Exception e) {
@@ -597,6 +645,9 @@ public class OnlineStreamManager {
      * streaming activo la app se ocultaba pero ExoPlayer seguía sonando.
      */
     public void stopForPowerOff() {
+        // No FM restore / retry / fallback from the stream we're cutting may fire afterwards.
+        cancelPendingAndBumpSeq();
+        sMt8163FmHandoffInProgress = false;
         Runnable r = () -> {
             boolean wasActive = mIsPlaying || mIsLoading || mExoPlayer != null;
             mIsLoading = false;
@@ -628,6 +679,8 @@ public class OnlineStreamManager {
     }
 
     public void release() {
+        cancelPendingAndBumpSeq();
+        sMt8163FmHandoffInProgress = false;
         Runnable r = () -> {
             mIsLoading = false;
             mIsPlaying = false;

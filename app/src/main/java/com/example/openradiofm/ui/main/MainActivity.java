@@ -238,12 +238,15 @@ public class MainActivity extends AppCompatActivity implements RadioUiHost {
         removeHcnBindAfterHandoffCallbacks();
         try {
             android.util.Log.i(TAG, "MT8163: handoff MediaSession antes de bind HCN (" + reasonForLog + ")");
-            Intent h = new Intent(this, RadioMediaService.class);
-            h.setAction(RadioMediaService.ACTION_MT8163_FM_HANDOFF);
-            if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.O) {
-                startForegroundService(h);
-            } else {
-                startService(h);
+            // Running service: hand off in-process (no FGS start). Otherwise start it.
+            if (!RadioMediaService.deliverMt8163FmHandoff()) {
+                Intent h = new Intent(this, RadioMediaService.class);
+                h.setAction(RadioMediaService.ACTION_MT8163_FM_HANDOFF);
+                if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.O) {
+                    startForegroundService(h);
+                } else {
+                    startService(h);
+                }
             }
             mFmHandoffPending = true; // #6: restore PLAYING once the controller reconnects
         } catch (Exception e) {
@@ -981,6 +984,9 @@ public class MainActivity extends AppCompatActivity implements RadioUiHost {
                 existingCb = ((com.example.openradiofm.data.source.QS6Engine) mEngine).getCallback();
             } else if (mEngine instanceof com.example.openradiofm.data.source.K706Engine) {
                 existingCb = ((com.example.openradiofm.data.source.K706Engine) mEngine).getCallback();
+            } else if (mEngine instanceof com.example.openradiofm.data.source.MT8163Engine) {
+                // Shared with RadioMediaService too: keep its callback when the Activity is recreated.
+                existingCb = ((com.example.openradiofm.data.source.MT8163Engine) mEngine).getCallback();
             }
             // combine(): sustituye el coordinator de una Activity anterior (recreación) en vez de anidarlo.
             mEngine.setCallback(com.example.openradiofm.data.source.CompositeRadioEngineCallback.combine(
@@ -1198,15 +1204,18 @@ public class MainActivity extends AppCompatActivity implements RadioUiHost {
             } else if (mFmHandoffPending) {
                 mFmHandoffPending = false;
                 try {
-                    Intent c = new Intent(MainActivity.this, RadioMediaService.class);
-                    c.setAction(RadioMediaService.ACTION_MT8163_FM_HANDOFF_COMPLETE);
-                    c.putExtra(RadioMediaService.EXTRA_HANDOFF_RECONNECT, true);
-                    c.putExtra(RadioMediaService.EXTRA_HANDOFF_FM_MUTED,
-                            mPlaybackManager != null && mPlaybackManager.isMuted());
-                    if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.O) {
-                        startForegroundService(c);
-                    } else {
-                        startService(c);
+                    final boolean fmMuted = mPlaybackManager != null && mPlaybackManager.isMuted();
+                    // Running service: in-process (no FGS start while backgrounded). Otherwise start it.
+                    if (!RadioMediaService.deliverMt8163FmHandoffComplete(true, fmMuted)) {
+                        Intent c = new Intent(MainActivity.this, RadioMediaService.class);
+                        c.setAction(RadioMediaService.ACTION_MT8163_FM_HANDOFF_COMPLETE);
+                        c.putExtra(RadioMediaService.EXTRA_HANDOFF_RECONNECT, true);
+                        c.putExtra(RadioMediaService.EXTRA_HANDOFF_FM_MUTED, fmMuted);
+                        if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.O) {
+                            startForegroundService(c);
+                        } else {
+                            startService(c);
+                        }
                     }
                 } catch (Exception e) {
                     android.util.Log.w(TAG, "ACTION_MT8163_FM_HANDOFF_COMPLETE tras reconexión falló", e);

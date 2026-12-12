@@ -198,6 +198,11 @@ public class RadioMediaService extends MediaBrowserServiceCompat {
     /** Personal build: the running service, so CarLink can ask for now-playing without starting the radio. */
     private static volatile RadioMediaService sInstance;
 
+    /** The service is alive in this process (commands can go to it with plain startService()). */
+    public static boolean isRunning() {
+        return sInstance != null;
+    }
+
     /** Personal build: CarLink started and asks what is playing: answered only when the service already runs. */
     public static void emitNowPlayingIfRunning() {
         RadioMediaService s = sInstance;
@@ -3282,7 +3287,11 @@ public class RadioMediaService extends MediaBrowserServiceCompat {
     public void onDestroy() {
         com.example.openradiofm.ui.main.DeepForensics.life("RadioMediaService", "destroyed");
         if (sInstance == this) sInstance = null;
-        mMainHandler.removeCallbacks(mNpPickTick);
+        mMainHandler.removeCallbacksAndMessages(null); // pick tick, song clear, posted handoffs, etc.
+        // MT8163: the engine is MainActivity's (shared, one HCN bind). Releasing it here muted FM and
+        // tore the binding down under the Activity; just unhook our callback and leave it running.
+        final boolean sharedMt8163 = mEngine instanceof com.example.openradiofm.data.source.MT8163Engine
+                && mEngine == RadioServiceController.getSharedMt8163EngineForService();
         unregisterK706UtilEventKeyBridgeIfNeeded();
         unregisterQs6NwdKeyBridgeIfNeeded();
         abandonK706OemSteeringAudioFocus();
@@ -3294,7 +3303,7 @@ public class RadioMediaService extends MediaBrowserServiceCompat {
 
         try {
             if (mRadioServiceController != null) {
-                mRadioServiceController.release();
+                if (!sharedMt8163) mRadioServiceController.release();
                 mRadioServiceController = null;
             }
         } catch (Exception ignored) {}
@@ -3308,7 +3317,14 @@ public class RadioMediaService extends MediaBrowserServiceCompat {
 
         try {
             if (mEngine != null) {
-                mEngine.release();
+                if (sharedMt8163) {
+                    com.example.openradiofm.data.source.MT8163Engine e =
+                            (com.example.openradiofm.data.source.MT8163Engine) mEngine;
+                    e.setCallback(com.example.openradiofm.data.source.CompositeRadioEngineCallback
+                            .remove(e.getCallback(), mEngineCallback));
+                } else {
+                    mEngine.release();
+                }
                 mEngine = null;
             }
         } catch (Exception ignored) {}

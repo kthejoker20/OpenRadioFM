@@ -48,6 +48,20 @@ public final class CompositeRadioEngineCallback implements RadioEngineCallback {
         return new CompositeRadioEngineCallback(others);
     }
 
+    /**
+     * {@code existing} without {@code removed} (flattened): for a receiver that goes away, e.g.
+     * RadioMediaService destroyed while MainActivity still owns the shared engine.
+     */
+    public static RadioEngineCallback remove(RadioEngineCallback existing, RadioEngineCallback removed) {
+        if (removed == null) return existing;
+        List<RadioEngineCallback> others = new ArrayList<>();
+        flattenInto(existing, others);
+        others.remove(removed);
+        if (others.isEmpty()) return null;
+        if (others.size() == 1) return others.get(0);
+        return new CompositeRadioEngineCallback(others);
+    }
+
     private static void flattenInto(RadioEngineCallback cb, List<RadioEngineCallback> out) {
         if (cb == null) return;
         if (cb instanceof CompositeRadioEngineCallback) {

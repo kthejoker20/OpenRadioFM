@@ -92,7 +92,15 @@ public final class RtHold {
         return SongArt.closeGaps(text).isEmpty() ? HOLES_MS : WHOLE_MS;
     }
 
-    /** A text is waiting that may still be passed on. */
+    /** [raw] is not blank and differs from what [source] offered last (so it restarts the wait). */
+    public synchronized boolean isNew(String source, String raw) {
+        String t = raw == null ? "" : raw.trim();
+        if (t.isEmpty()) return false;
+        Pending p = mPending.get(source);
+        return p == null || !t.equals(p.text);
+    }
+
+        /** A text is waiting that may still be passed on. */
     public synchronized boolean waiting() {
         for (Pending p : mPending.values()) if (!p.text.isEmpty() && !p.text.equals(mShown) && p.since >= mShownSince) return true;
         return false;
