@@ -588,6 +588,32 @@
             </LinearLayout>
         </LinearLayout>
 
+        <!-- Open radio with a physical button (needs HiHack accessibility on) -->
+        <LinearLayout
+            android:id="@+id/rowOpenRadioButton"
+            style="@style/DialogBoxStyle">
+            <TextView
+                style="@style/DialogBoxTitle"
+                android:text="Open radio with a button" />
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:gravity="center_vertical"
+                android:orientation="horizontal">
+                <TextView
+                    android:id="@+id/tvCurrentOpenRadioButton"
+                    style="@style/DialogBoxDesc"
+                    android:layout_weight="1"
+                    tools:text="Not set — tap to assign a button" />
+                <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="›"
+                    android:textColor="#AAAAAA"
+                    android:textSize="20sp" />
+            </LinearLayout>
+        </LinearLayout>
+
         <!-- Hardware Automation (Dynamic Visibility via Engineering Mode) -->
         <LinearLayout
             android:id="@+id/layoutHwAutomation"

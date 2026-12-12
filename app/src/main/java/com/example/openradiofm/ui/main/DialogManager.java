@@ -854,6 +854,16 @@ public class DialogManager {
             });
         }
 
+        // "Open radio with a button" row
+        View rowOpenRadioButton = dialog.findViewById(R.id.rowOpenRadioButton);
+        TextView tvCurrentOpenRadioButton = dialog.findViewById(R.id.tvCurrentOpenRadioButton);
+        if (tvCurrentOpenRadioButton != null) {
+            setOpenRadioButtonSummary(tvCurrentOpenRadioButton);
+        }
+        if (rowOpenRadioButton != null) {
+            rowOpenRadioButton.setOnClickListener(v -> showOpenRadioButtonDialog(tvCurrentOpenRadioButton));
+        }
+
         // Icon pack row
         View rowIconPack = dialog.findViewById(R.id.rowIconPack);
         TextView tvCurrentIconPack = dialog.findViewById(R.id.tvCurrentIconPack);
@@ -1675,6 +1685,73 @@ public class DialogManager {
     private void setIdleArtSummary(TextView tv, boolean on, int secs) {
         if (tv == null) return;
         tv.setText(on ? "After " + secs + " seconds" : "Off — screen stays on");
+    }
+
+    /** "Open radio with a button" summary: the assigned key, or a prompt; notes if HiHack is off. */
+    private void setOpenRadioButtonSummary(TextView tv) {
+        if (tv == null) return;
+        int code = mActivity.mPrefs.getInt(
+                com.example.openradiofm.services.FactoryRadioHijackerService.PREF_OPEN_RADIO_KEYCODE, 0);
+        String base = code == 0 ? "Not set — tap to assign a button"
+                : "Button: " + android.view.KeyEvent.keyCodeToString(code) + " — tap to change";
+        if (!MainActivity.isFactoryRadioHijackerAccessibilityEnabled(mActivity)) base += "  (needs HiHack on)";
+        tv.setText(base);
+    }
+
+    /** Arms "learn mode" and waits for the accessibility service to capture the next button press. */
+    private void showOpenRadioButtonDialog(TextView summaryTv) {
+        final String KEYCODE = com.example.openradiofm.services.FactoryRadioHijackerService.PREF_OPEN_RADIO_KEYCODE;
+        final String LEARN = com.example.openradiofm.services.FactoryRadioHijackerService.PREF_OPEN_RADIO_LEARN;
+
+        // The service only sees buttons when its accessibility is on.
+        if (!MainActivity.isFactoryRadioHijackerAccessibilityEnabled(mActivity)) {
+            new AlertDialog.Builder(mActivity)
+                    .setTitle("Open radio with a button")
+                    .setMessage("This needs HiHack's accessibility service on, so the app can see the button. "
+                            + "Turn HiHack on first, then come back here.")
+                    .setPositiveButton("Open accessibility settings", (d, w) -> {
+                        try { mActivity.startActivity(new android.content.Intent(
+                                android.provider.Settings.ACTION_ACCESSIBILITY_SETTINGS)); } catch (Exception ignored) {}
+                    })
+                    .setNegativeButton("Cancel", null)
+                    .show();
+            return;
+        }
+
+        int current = mActivity.mPrefs.getInt(KEYCODE, 0);
+        mActivity.mPrefs.edit().putBoolean(LEARN, true).apply(); // arm
+
+        AlertDialog.Builder b = new AlertDialog.Builder(mActivity)
+                .setTitle("Press a button")
+                .setMessage("Press the physical button you want to use to open the radio.\n\n"
+                        + "If nothing happens when you press a button, that button can't be used "
+                        + "(the stereo handles it on its own).")
+                .setNegativeButton("Cancel", null);
+        if (current != 0) {
+            b.setNeutralButton("Clear", (d, w) -> mActivity.mPrefs.edit()
+                    .putInt(KEYCODE, 0).putBoolean(LEARN, false).apply());
+        }
+        AlertDialog dlg = b.create();
+
+        final android.content.SharedPreferences.OnSharedPreferenceChangeListener[] lis =
+                new android.content.SharedPreferences.OnSharedPreferenceChangeListener[1];
+        lis[0] = (sp, key) -> {
+            if (!KEYCODE.equals(key)) return;
+            mActivity.runOnUiThread(() -> {
+                setOpenRadioButtonSummary(summaryTv);
+                int code = mActivity.mPrefs.getInt(KEYCODE, 0);
+                if (code != 0) android.widget.Toast.makeText(mActivity,
+                        "Button assigned: " + android.view.KeyEvent.keyCodeToString(code),
+                        android.widget.Toast.LENGTH_SHORT).show();
+                try { dlg.dismiss(); } catch (Exception ignored) {}
+            });
+        };
+        mActivity.mPrefs.registerOnSharedPreferenceChangeListener(lis[0]);
+        dlg.setOnDismissListener(d -> {
+            try { mActivity.mPrefs.unregisterOnSharedPreferenceChangeListener(lis[0]); } catch (Exception ignored) {}
+            mActivity.mPrefs.edit().putBoolean(LEARN, false).apply(); // disarm on any close
+        });
+        dlg.show();
     }
 
     private void bindSaveHistorySummary(TextView tv, boolean on) {

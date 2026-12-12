@@ -29,6 +29,9 @@ public class FactoryRadioHijackerService extends AccessibilityService {
     private static final String PREFS = "RadioPresets";
     /** Si false, no interceptar teclas MEDIA (solo hijack de app de fábrica). */
     private static final String PREF_FORWARD_MEDIA_KEYS = "pref_a11y_forward_media_keys";
+    /** "Open radio with a button": the learned keycode (0 = unset), and the learn-now flag. */
+    public static final String PREF_OPEN_RADIO_KEYCODE = "pref_open_radio_keycode";
+    public static final String PREF_OPEN_RADIO_LEARN = "pref_open_radio_learn";
     private static final String TARGET_PACKAGE_K706 = "com.android.fmradio.ext";
     private static final String TARGET_PACKAGE_MT8163 = "com.hcn.autoradio";
     private static final String TARGET_PACKAGE_QS6 = "com.nwd.radio";
@@ -191,10 +194,29 @@ public class FactoryRadioHijackerService extends AccessibilityService {
             final boolean resumed = MainActivity.isMainActivityResumed();
             final boolean bridge = MainActivity.isWheelMediaBridgeActive();
             SharedPreferences p = getSharedPreferences(PREFS, MODE_PRIVATE);
+            int code = event.getKeyCode();
+
+            // "Open radio with a button": learn the next key, then launch OpenRadioFM when that key is
+            // pressed. Runs before the media-key logic so any button can be used, and only on key DOWN.
+            if (event.getAction() == KeyEvent.ACTION_DOWN && code != KeyEvent.KEYCODE_UNKNOWN) {
+                if (p.getBoolean(PREF_OPEN_RADIO_LEARN, false)) {
+                    p.edit().putInt(PREF_OPEN_RADIO_KEYCODE, code)
+                            .putBoolean(PREF_OPEN_RADIO_LEARN, false).apply();
+                    Log.i(TAG, "Learned open-radio button keyCode=" + code
+                            + " (" + KeyEvent.keyCodeToString(code) + ")");
+                    return true; // swallow the press used to teach the button
+                }
+                int assigned = p.getInt(PREF_OPEN_RADIO_KEYCODE, 0);
+                if (assigned != 0 && code == assigned) {
+                    if (!resumed) launchOpenRadioFM();
+                    Log.i(TAG, "Open-radio button pressed keyCode=" + code);
+                    return true; // swallow so it doesn't also do its normal action
+                }
+            }
+
             if (!p.getBoolean(PREF_FORWARD_MEDIA_KEYS, true)) {
                 return false;
             }
-            int code = event.getKeyCode();
             if (code != KeyEvent.KEYCODE_MEDIA_NEXT
                     && code != KeyEvent.KEYCODE_MEDIA_PREVIOUS
                     && code != KeyEvent.KEYCODE_MEDIA_PLAY
