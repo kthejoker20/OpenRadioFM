@@ -677,6 +677,14 @@ public class MT8163Engine implements RadioEngine {
         // suele depender de RadioPlayer (oculto). Para que FM1 funcione igual que FM2/FM3,
         // intentamos fijar la banda real con HiddenRadioPlayer si está disponible.
         int target = (band >= 0 && band <= 4) ? band : 0;
+        if (mHiddenPlayer != null) {
+            if (switchBand(target, "picked")) return;
+            // Personal build: the stereo refused (or has no such band): the screen stays on the band the
+            // tuner is really on, or AM presets and the AM keypad would tune numbers on the FM tuner.
+            com.example.openradiofm.ui.main.Forensics.log("BAND", "picked band " + target + " not taken: staying on " + mLastUiBand);
+            if (mCallback != null) mCallback.onBandChanged(mLastUiBand);
+            return;
+        }
         mLastUiBand = target;
         try {
             if (mContext != null) {
@@ -684,8 +692,6 @@ public class MT8163Engine implements RadioEngine {
                         .edit().putInt("pref_last_band", mLastUiBand).apply();
             }
         } catch (Exception ignored) {}
-
-        if (mHiddenPlayer != null && switchBand(target, "picked")) return;
         if (mCallback != null) mCallback.onBandChanged(mLastUiBand);
         Log.d(TAG, "setBand: cache UI band=" + mLastUiBand + " (sin RadioPlayer)");
     }

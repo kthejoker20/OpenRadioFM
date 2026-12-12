@@ -40,6 +40,11 @@ public final class RtHold {
     private String mShown = "";
     /** The shown text as the stereo sent it (untrimmed: its 4-letter slots line up). */
     private String mShownRaw = "";
+    /**
+     * When the shown text first came. A text that came before it (from the other source) is older news:
+     * it is not passed on after it, or two sources holding different texts swapped every second.
+     */
+    private long mShownSince = Long.MIN_VALUE;
 
     /** The text passed on last ("" before the first one on this station). */
     public synchronized String shown() { return mShown; }
@@ -48,6 +53,7 @@ public final class RtHold {
         mPending.clear();
         mShown = "";
         mShownRaw = "";
+        mShownSince = Long.MIN_VALUE;
     }
 
     /** A text from [source]; returns the text to pass on now, or null (keep what is shown). */
@@ -61,10 +67,11 @@ public final class RtHold {
             // The text being replaced may have waited long enough already: pass it on first. A
             // finished one (it filled in the text shown) replaced by a different message counts too.
             passed = due(now - 1); // due before the new text came, not at the same moment
-            if (passed == null && now - p.since >= FILL_MS && !p.text.equals(mShown)
+            if (passed == null && now - p.since >= FILL_MS && !p.text.equals(mShown) && p.since >= mShownSince
                     && fills(p.raw, mShownRaw) && !SongArt.incomplete(p.text) && !fills(raw, p.raw)) {
                 mShown = p.text;
                 mShownRaw = p.raw;
+                mShownSince = p.since;
                 passed = mShown;
             }
             p.text = t;
@@ -87,7 +94,7 @@ public final class RtHold {
 
     /** A text is waiting that may still be passed on. */
     public synchronized boolean waiting() {
-        for (Pending p : mPending.values()) if (!p.text.isEmpty() && !p.text.equals(mShown)) return true;
+        for (Pending p : mPending.values()) if (!p.text.isEmpty() && !p.text.equals(mShown) && p.since >= mShownSince) return true;
         return false;
     }
 
@@ -95,7 +102,7 @@ public final class RtHold {
     public synchronized String due(long now) {
         Pending best = null;
         for (Pending p : mPending.values()) {
-            if (p.text.isEmpty() || p.text.equals(mShown)) continue;
+            if (p.text.isEmpty() || p.text.equals(mShown) || p.since < mShownSince) continue;
             long wait = p.text.length() < SCRAP_LEN ? (mShown.isEmpty() ? HOLES_MS : SCRAP_MS)
                     : fills(p.raw, mShownRaw) ? holesWait(p.text)
                     // (A whole text after a patchy one passed on early is its completion, not a mix.)
@@ -107,6 +114,7 @@ public final class RtHold {
         if (best == null) return null;
         mShown = best.text;
         mShownRaw = best.raw;
+        mShownSince = best.since;
         return mShown;
     }
 

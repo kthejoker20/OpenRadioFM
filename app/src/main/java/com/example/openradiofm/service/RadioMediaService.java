@@ -1774,9 +1774,16 @@ public class RadioMediaService extends MediaBrowserServiceCompat {
         mNpSkipSeen = mNpPicker.readyCount();
         mNpRtHidden = false;
         mNpLookedUpRt = text;
+        // The station this lookup is for: a result coming back after a tune belongs to the last station.
+        final int forFreq = mNpFreqKhz;
         try {
             com.example.openradiofm.ui.main.SongArt.lookup(text, names,
                     (radioText, song) -> {
+                        if (forFreq != mNpFreqKhz) {
+                            if (song != null) com.example.openradiofm.ui.main.SongArt.note("SONG result came after a tune ("
+                                    + forFreq + " -> " + mNpFreqKhz + " kHz), dropped: " + song.artist + " / " + song.title);
+                            return;
+                        }
                         // Ignore a stale result if the station has moved on to another text.
                         if (radioText == null || !radioText.equals(mNpPicker.songText())) {
                             if (song != null) com.example.openradiofm.ui.main.SongArt.note("SONG result came after the text moved on: "
@@ -1806,9 +1813,9 @@ public class RadioMediaService extends MediaBrowserServiceCompat {
                             mNpLastArtist = song.artist;
                             mNpLastSong = song.title;
                             mNpLastCover = song.artUrl;
-                            mNpLastFreq = mNpFreqKhz;
+                            mNpLastFreq = forFreq;
                             // Personal build: the Recent list (station as CarLink shows it: "96.1 The Rock").
-                            String freq = formatFrequency(mNpFreqKhz);
+                            String freq = formatFrequency(forFreq);
                             String name = mNpStation == null ? "" : mNpStation.trim();
                             String where = name.isEmpty() || name.replaceAll("[^0-9]", "").equals(freq.replaceAll("[^0-9]", ""))
                                     ? freq : freq + " " + name;

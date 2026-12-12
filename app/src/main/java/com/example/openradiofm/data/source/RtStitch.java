@@ -11,10 +11,13 @@ import java.util.List;
  *
  * Each message seen on this station is kept as a row of letters (a space where none came yet). A new
  * text is laid over the row it fits: at least {@link #MIN_MATCH} letters the same in the same places,
- * {@link #MIN_RUN} of them in a row, and not one letter different. Only the holes inside the new text
- * are filled (never added at its ends), so a new song whose end matches the last one ("... by Van
- * Halen on The HOG!") does not bring the last one's title back. A text that fits no row starts one.
- * The chip drops the spaces at the front, so where a text starts in its message is found by the fit.
+ * {@link #MIN_RUN} of them in a row, and not one letter different. Then either the text holds every
+ * letter the row has there (it is the same message, more of it), or a hole of the text has matched
+ * letters on both sides: a front every message of the station shares ("B97.3 - ") is not enough
+ * to splice an old song into a new one. Only such holes are filled (never the text's ends), so a new
+ * song whose end matches the last one ("... by Van Halen on The HOG!") does not bring its title back.
+ * A text that fits no row starts one. The chip drops the spaces at the front, so where a text starts in
+ * its message is found by the fit.
  */
 public final class RtStitch {
     static final int MIN_MATCH = 4;
@@ -84,38 +87,50 @@ public final class RtStitch {
             return raw;
         }
         Row r = bestRow;
-        // Lay the text over the row (the row grows at either end when the text reaches past it).
-        if (bestShift < 0) {
-            r.letters.insert(0, spaces(-bestShift));
-            bestShift = 0;
-        }
-        if (bestShift + t.length() > r.letters.length()) r.letters.append(spaces(bestShift + t.length() - r.letters.length()));
+        // The holes to fill are decided on the row as it was, before this text is laid over it.
+        boolean[] fill = fillable(r.letters, t, bestShift);
         boolean[] hole = holes(t);
+        StringBuilder out = new StringBuilder(t);
         for (int i = 0; i < t.length(); i++) {
-            if (!hole[i]) r.letters.setCharAt(bestShift + i, t.charAt(i));
+            int j = bestShift + i;
+            if (fill[i] && j >= 0 && j < r.letters.length()) out.setCharAt(i, r.letters.charAt(j));
+        }
+        // Lay the text over the row (the row grows at either end when the text reaches past it).
+        int at = bestShift;
+        if (at < 0) {
+            r.letters.insert(0, spaces(-at));
+            at = 0;
+        }
+        if (at + t.length() > r.letters.length()) r.letters.append(spaces(at + t.length() - r.letters.length()));
+        for (int i = 0; i < t.length(); i++) {
+            if (!hole[i]) r.letters.setCharAt(at + i, t.charAt(i));
         }
         r.fedAt = now;
         mRows.remove(r);
         mRows.add(0, r);
-        // The text with its holes filled: only between its own first and last letters.
-        String out = r.letters.substring(bestShift, bestShift + t.length());
-        mBest = out;
-        return out;
+        mBest = out.toString();
+        return mBest;
     }
 
     /**
-     * How well [t] laid at [shift] in [row] fits: the number of letters the same in the same places,
-     * or 0 when it does not fit (a letter differs, too few the same, or no run of MIN_RUN).
+     * How well [t] laid at [shift] in [row] fits: the number of letters the same in the same places, or
+     * 0 when it does not fit: a letter differs, too few are the same or none MIN_RUN in a row, or the row
+     * has letters where [t] has holes and no hole of [t] has matched letters on both sides.
      */
     static int fit(CharSequence row, String t, int shift) {
         boolean[] hole = holes(t);
         int match = 0, run = 0, bestRun = 0;
+        boolean covered = true;
         for (int i = 0; i < t.length(); i++) {
             int j = shift + i;
             char c = t.charAt(i);
             if (j < 0 || j >= row.length()) { run = 0; continue; }
             char r = row.charAt(j);
-            if (hole[i]) { run = 0; continue; }
+            if (hole[i]) {
+                if (r != ' ') covered = false;
+                run = 0;
+                continue;
+            }
             // A space between two words is a real one: a letter of the row there is another message.
             if (c == ' ') { if (r != ' ') return 0; run = 0; continue; }
             // A space in the row is a hole there (or a space of its own): says nothing.
@@ -125,7 +140,38 @@ public final class RtStitch {
             run++;
             if (run > bestRun) bestRun = run;
         }
-        return match >= MIN_MATCH && bestRun >= MIN_RUN ? match : 0;
+        if (match < MIN_MATCH || bestRun < MIN_RUN) return 0;
+        if (covered) return match;
+        for (boolean f : fillable(row, t, shift)) if (f) return match;
+        return 0;
+    }
+
+    /**
+     * The holes of [t] the row may fill: those with a letter matched (the same in the row) before them
+     * and after them in [t].
+     */
+    static boolean[] fillable(CharSequence row, String t, int shift) {
+        boolean[] hole = holes(t);
+        boolean[] matched = new boolean[t.length()];
+        for (int i = 0; i < t.length(); i++) {
+            int j = shift + i;
+            if (hole[i] || j < 0 || j >= row.length()) continue;
+            char c = t.charAt(i), r = row.charAt(j);
+            matched[i] = c != ' ' && r != ' ' && Character.toLowerCase(c) == Character.toLowerCase(r);
+        }
+        boolean[] fill = new boolean[t.length()];
+        int i = 0;
+        while (i < t.length()) {
+            if (!hole[i]) { i++; continue; }
+            int end = i;
+            while (end < t.length() && hole[end]) end++;
+            boolean before = false, after = false;
+            for (int k = 0; k < i; k++) if (matched[k]) { before = true; break; }
+            for (int k = end; k < t.length(); k++) if (matched[k]) { after = true; break; }
+            if (before && after) for (int k = i; k < end; k++) fill[k] = true;
+            i = end;
+        }
+        return fill;
     }
 
     /** The holes in [t]: runs of three spaces or more (one or two spaces are its own). */

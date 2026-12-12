@@ -123,4 +123,15 @@ public class RtHoldTest {
         assertEquals(false, RtHold.fills("Milwaukee's y Ea For The Holidays", "Milwaukee's Home For The Holidays"));
         assertEquals(false, RtHold.fills("ht by WHITESNAKE on The HOG!", "Still Of The Night by WHITESNAKE on The HOG!"));
     }
+
+    @Test
+    public void twoSourcesWithDifferentTextsDoNotSwapEverySecond() {
+        RtHold h = new RtHold();
+        h.offer("radio chip", "Hark The Herald Angels Sing - Amy Grant", 0);
+        h.offer("stereo radio app", "Hark The Herald      Sing - Amy Grant", 500);
+        String first = h.due(RtHold.HOLES_MS + 1_000);
+        assertEquals("Hark The Herald      Sing - Amy Grant".trim(), first);
+        // The chip's text came first: older news, not passed on after the newer one.
+        for (long t = RtHold.HOLES_MS + 2_000; t < RtHold.HOLES_MS + 10_000; t += 1_000) assertNull(h.due(t));
+    }
 }

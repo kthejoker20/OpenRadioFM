@@ -45,4 +45,12 @@ public class RtStitchTest {
         assertEquals("B97.3 -      Int    ristmas - El    John",
                 s.feed("B97.3 -      Int    ristmas - El    John", RtStitch.ROW_MS + 1));
     }
+
+    @Test
+    public void theStationsOwnFrontDoesNotSpliceAnOldSongIn() {
+        RtStitch s = new RtStitch();
+        s.feed("B97.3 - Jump", 0);
+        String next = "B97.3 -        Herald   - Amy Gr";
+        assertEquals(next, s.feed(next, 5_000));
+    }
 }

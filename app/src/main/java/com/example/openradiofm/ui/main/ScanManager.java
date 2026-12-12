@@ -101,6 +101,11 @@ public class ScanManager {
     private Button mBtnStopScan;
     private Button mBtnNextScan;
     private int mLastScanFreq = 0;
+    /**
+     * Personal build: the scan has reached the bottom of the band it starts from. Until then a drop in
+     * frequency is the tune down to the start (from where the stereo was), not the seek wrapping round.
+     */
+    private boolean mScanFromBottom;
     /** Se incrementa al cada nuevo AutoScan lento; evita RDS/guardados de la sesión anterior. */
     private int mAutoScanSessionId = 0;
     private boolean mAutoOverwritePresets = false;
@@ -395,6 +400,7 @@ public class ScanManager {
         mTotalAutoScanPresetsSaved = 0;
         mPendingAutoSaves = 0;
         mLastScanFreq = 0;
+        mScanFromBottom = false;
         mLastSlowSeekTickFreq = -1;
         mAutoSavedByKey.clear();
         mCapturedList.clear();
@@ -563,6 +569,8 @@ public class ScanManager {
         if (!mIsScanning) return;
         if (freqKhz <= 0) return;
         final int prevScanFreq = mLastScanFreq;
+        final boolean fromBottom = mScanFromBottom;
+        if (isFmBandUi() ? freqKhz <= FM_BAND_START_KHZ + 500 : freqKhz <= AM_BAND_START_KHZ + 30) mScanFromBottom = true;
 
         if (mSlowSeekAutoScan && isFmBandUi()) {
             if (freqKhz >= FM_BAND_END_KHZ) {
@@ -570,7 +578,7 @@ public class ScanManager {
                 return;
             }
             // Algunos tuners no reportan 108.0 y saltan de ~107,9 MHz al inicio de FM.
-            if (prevScanFreq >= 107500 && freqKhz < 92000) {
+            if (fromBottom && prevScanFreq >= 107500 && freqKhz < 92000) {
                 finishSlowAutoScanInternal(null);
                 return;
             }
@@ -578,7 +586,7 @@ public class ScanManager {
 
         if (mSlowSeekAutoScan && isAmBandUi()) {
             // Personal build: the AM seek runs past 1710 back to 530 and on forever; that is the end.
-            if (freqKhz >= AM_BAND_END_KHZ || (prevScanFreq > 0 && freqKhz < prevScanFreq - 300)) {
+            if (freqKhz >= AM_BAND_END_KHZ || (fromBottom && prevScanFreq > 0 && freqKhz < prevScanFreq - 300)) {
                 finishSlowAutoScanInternal(null);
                 return;
             }
