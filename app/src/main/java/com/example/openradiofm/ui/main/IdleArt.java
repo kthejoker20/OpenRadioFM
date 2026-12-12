@@ -25,8 +25,8 @@ final class IdleArt {
     static final String PREF_ENABLED = "pref_idle_art_enabled";
     static final String PREF_SECS = "pref_idle_art_secs";
     static final int DEFAULT_SECS = 30, MIN_SECS = 10, MAX_SECS = 300, STEP_SECS = 10;
-    /** Idle art brightness: brighter (85%) than the live background behind the menus. */
-    private static final float IDLE_ART_ALPHA = 0.85f;
+    /** Idle art brightness: brighter (90%) than the live background behind the menus. */
+    private static final float IDLE_ART_ALPHA = 0.90f;
     private static final long FADE_MS = 500, FOLLOW_MS = 1_000;
 
     private final MainActivity mActivity;
