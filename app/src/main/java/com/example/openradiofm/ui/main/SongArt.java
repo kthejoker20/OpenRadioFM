@@ -110,12 +110,52 @@ public final class SongArt {
         // "Sto … our" not an artist).
         // A part that is the station's own front ("B97.3", "FM106.1") is no song part.
         if (p[0].matches("(?i).*\\d{2,3}\\.\\d.*") || p[1].matches("(?i).*\\d{2,3}\\.\\d.*")) return "";
-        String patchy = h0 ? p[0] : p[1];
-        if (letters(patchy) < 8) return "";
-        boolean word = false;
-        for (String w : norm(patchy).split(" ")) if (w.length() >= 4 && !COMMON.contains(w)) word = true;
-        if (!word) return "";
+        String patchy = h0 ? p[0] : p[1], whole = h0 ? p[1] : p[0];
+        // A short patchy part ("Bu … ves" of Burl Ives) is searched too when the whole part says enough
+        // on its own (10 letters and a real word): the result must then fit the pieces (holeFits).
+        boolean strongWhole = letters(whole) >= 10 && realWord(whole) && saysSomething(patchy);
+        if ((letters(patchy) < 8 || !realWord(patchy)) && !strongWhole) return "";
         return c.replaceAll("\\s*" + HOLE + "\\s*", "   ").trim();
+    }
+
+    /** Has a word of 4 letters or more that says something (not "the", "with", ...). */
+    private static boolean realWord(String s) {
+        for (String w : norm(s).split(" ")) if (w.length() >= 4 && !COMMON.contains(w)) return true;
+        return false;
+    }
+
+    /** Has a piece that is not just a common word ("Bu … ves" does; "The … The" does not). */
+    private static boolean saysSomething(String s) {
+        for (String w : norm(s).split(" ")) if (w.length() >= 2 && !COMMON.contains(w) && !w.matches(".*\\d.*")) return true;
+        return false;
+    }
+
+    /** The holes of a text ("   " and more) marked with HOLE, so cleaning it keeps where they were. */
+    static String markHoles(String t) {
+        return t == null ? "" : t.replaceAll("[\\p{Cntrl}\\uFFFD]+", "   ").replaceAll(" {3,}", " " + HOLE + " ");
+    }
+
+    /**
+     * Personal build: [field] (an artist or title from the search) is what the patchy [part] was cut
+     * from: its pieces come in order, the first at the start ("Bu … ves" fits "Burl Ives", "Sto … our"
+     * fits "Stone Sour"), and make up 40% of it at least.
+     */
+    static boolean holeFits(String field, String part) {
+        if (field == null || part == null || !part.contains(HOLE)) return false;
+        String f = norm(field);
+        if (f.isEmpty()) return false;
+        int at = 0, got = 0;
+        boolean first = true;
+        for (String piece : part.split(HOLE)) {
+            String n = norm(piece);
+            if (n.isEmpty()) continue;
+            int i = f.indexOf(n, at);
+            if (i < 0 || (first && i != 0)) return false;
+            first = false;
+            at = i + n.length();
+            got += n.replace(" ", "").length();
+        }
+        return got >= 3 && got * 10 >= f.replace(" ", "").length() * 4;
     }
 
     private static int letters(String s) {
@@ -185,7 +225,8 @@ public final class SongArt {
         if (on.matches() && named(on.group(2), names)) t = on.group(1);
         // "Song by Artist on The HOG!", "… on MKE's Classic Rock": a short "on …" (up to four words) after a
         // "by" names the station, whatever it is.
-        t = t.replaceAll("(?i)^(.+\\sby\\s.+?)\\s+on\\s+(the\\s+)?[\\w'&.]+(\\s+[\\w'&.]+){0,3}!?$", "$1");
+        // (A hole in the station's name counts as a word of it: "on MKE's Class … ock".)
+        t = t.replaceAll("(?i)^(.+\\sby\\s.+?)\\s+on\\s+(the\\s+)?[\\w'&.\u2026]+(\\s+[\\w'&.\u2026]+){0,3}!?$", "$1");
         // A station's frequency tag at the end: "… 95 & 96-1 The Rock", "… 96-1 The Rock", "… 94.3 Jack FM".
         t = t.replaceAll("(?i)\\s+\\d{2,3}([.\\-]\\d)?\\s*(&|and|/)\\s*\\d{2,3}([.\\-]\\d)?\\b.*$", "");
         t = t.replaceAll("(?i)\\s+\\d{2,3}[.\\-]\\d\\b(\\s+[\\w'!&]+){0,3}\\s*$", "");
@@ -341,7 +382,7 @@ public final class SongArt {
      * "whole line: Text" (no separator, searched as one). The replay test reports this for every line.
      */
     static String kind(String radioText, String names) {
-        final String t = clean(radioText, names);
+        final String t = clean(markHoles(radioText), names);
         final String[] parts = garbled(t) ? null : split(t);
         if (adLike(radioText)) return "ad";
         if (parts == null && (garbled(t) || !couldBeSong(t))) return "not a song";
@@ -381,7 +422,7 @@ public final class SongArt {
     }
 
     public static void lookup(String radioText, String names, Listener listener) {
-        final String t = clean(radioText, names);
+        final String t = clean(markHoles(radioText), names);
         final String[] parts = garbled(t) ? null : split(t);
         if (adLike(radioText)) {
             // Personal build: an ad is never looked up (an ad "by Injured? Gruber Law" got a band's photo).
@@ -429,7 +470,8 @@ public final class SongArt {
             Song found = null;
             boolean networkError = false;
             try {
-                found = parts != null ? search(parts, !incomplete(radioText)) : searchWhole(t);
+                found = parts != null ? search(parts, !incomplete(radioText))
+                        : searchWhole(t.replace(HOLE, " ").replaceAll("\\s+", " ").trim());
             } catch (Exception e) {
                 networkError = true;
                 log("SONG lookup failed (" + e.getClass().getSimpleName() + " " + e.getMessage() + "): " + t);
@@ -548,9 +590,20 @@ public final class SongArt {
 
     /** [photoOk]: false for a patchy text, whose parts may be cut ("Amy Gr"): no artist photo then. */
     private static Song search(String[] parts, boolean photoOk) throws Exception {
-        JSONArray data = query(parts[0] + " " + parts[1]);
+        // A part with holes says little to the search: the whole part alone first, the pieces checked after.
+        boolean h0 = parts[0].contains(HOLE), h1 = parts[1].contains(HOLE);
+        if (h0 != h1) {
+            String q = h0 ? parts[1] : parts[0];
+            JSONArray data = query(q);
+            Song best = pick(data, parts);
+            Forensics.log("SONG", "  search [" + q + "] (the other part has holes): " + (data == null ? "no answer" : data.length() + " results"
+                    + (best != null ? "" : ", none matched")) + describe(data, parts));
+            if (best != null) return best;
+        }
+        String q = (parts[0] + " " + parts[1]).replace(HOLE, " ").replaceAll("\\s+", " ").trim();
+        JSONArray data = query(q);
         Song best = pick(data, parts);
-        Forensics.log("SONG", "  search [" + parts[0] + " " + parts[1] + "]: " + (data == null ? "no answer" : data.length() + " results"
+        Forensics.log("SONG", "  search [" + q + "]: " + (data == null ? "no answer" : data.length() + " results"
                 + (best != null ? "" : ", none matched")) + describe(data, parts));
         if (best != null) return best;
         if (!photoOk) {
@@ -601,8 +654,8 @@ public final class SongArt {
             if (t == null) continue;
             String artist = t.optJSONObject("artist") != null ? t.optJSONObject("artist").optString("name") : "";
             String title = t.optString("title_short", t.optString("title"));
-            boolean artistOk = same(artist, parts[0]) || same(artist, parts[1]);
-            boolean titleOk = same(title, parts[1]) || same(title, parts[0]) || same(plainTitle(title), parts[1]) || same(plainTitle(title), parts[0]);
+            boolean artistOk = artistFits(artist, parts[0]) || artistFits(artist, parts[1]);
+            boolean titleOk = titleFits(title, parts[1]) || titleFits(title, parts[0]);
             b.append("\n      ").append(i + 1).append(". ").append(artist).append(" / ").append(title).append("  (")
                     .append(artistOk ? "artist ok" : "artist differs").append(", ")
                     .append(titleOk ? "title ok" : "title differs").append(")");
@@ -618,7 +671,7 @@ public final class SongArt {
             String artist = t.optJSONObject("artist") != null ? t.optJSONObject("artist").optString("name") : "";
             String title = t.optString("title_short", t.optString("title"));
             for (int a = 0; a < 2; a++) {
-                if (same(artist, parts[a]) && (same(title, parts[1 - a]) || same(plainTitle(title), parts[1 - a]))) {
+                if (artistFits(artist, parts[a]) && titleFits(title, parts[1 - a])) {
                     JSONObject album = t.optJSONObject("album");
                     String cover = album != null ? album.optString("cover_big", null) : null;
                     Song s = new Song(artist, title, cover);
@@ -628,6 +681,18 @@ public final class SongArt {
             }
         }
         return null;
+    }
+
+    /** The search's [artist] is the text's [part]: the same name, or the pieces of it (holeFits). */
+    static boolean artistFits(String artist, String part) {
+        if (part.contains(HOLE)) return holeFits(artist, part) || holeFits(leadArtist(artist), part);
+        return same(artist, part);
+    }
+
+    /** The search's [title] is the text's [part], with or without a version tag, or the pieces of it. */
+    static boolean titleFits(String title, String part) {
+        if (part.contains(HOLE)) return holeFits(title, part) || holeFits(plainTitle(title), part);
+        return same(title, part) || same(plainTitle(title), part);
     }
 
     private static JSONArray query(String q) throws Exception {

@@ -4,6 +4,7 @@ import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertTrue;
 
 import com.example.openradiofm.data.source.RtHold;
+import com.example.openradiofm.data.source.RtStitch;
 
 import org.junit.Test;
 
@@ -129,6 +130,7 @@ public class RdsReplayTest {
         Map<String, Tally> byFreq = new TreeMap<>();
         SongTextPicker.forgetLearned();
         RtHold rtHold = new RtHold();
+        RtStitch stitch = new RtStitch();
         SongTextPicker picker = new SongTextPicker();
         int freq = 0;
         String ps = "", shownRt = "";
@@ -140,6 +142,7 @@ public class RdsReplayTest {
                 // A new station (or a new drive): as on a tune.
                 freq = ev.khz;
                 rtHold.reset();
+                stitch.reset();
                 picker.station(-1);
                 picker.station(freq);
                 ps = "";
@@ -150,7 +153,9 @@ public class RdsReplayTest {
             Tally tally = byFreq.computeIfAbsent(String.format(Locale.US, "%.1f", freq / 1000.0), k -> new Tally());
             if (ev.rt != null) {
                 if (hold) {
-                    rtHold.offer(ev.source, ev.rt, now);
+                    String rt = ev.source.equals("radio chip") ? stitch.feed(ev.rt, now) : ev.rt;
+                    if (!rt.equals(ev.rt) && !rt.trim().isEmpty()) tally.lines.add(clock(now) + "  pieced [" + ev.rt.trim() + "] -> [" + rt.trim() + "]");
+                    rtHold.offer(ev.source, rt, now);
                     shownRt = show(tally, shownRt, rtHold.shown(), now);
                 } else if (!ev.rt.trim().isEmpty() || ev.source.equals("screen")) {
                     shownRt = show(tally, shownRt, ev.rt.trim(), now);

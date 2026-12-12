@@ -207,6 +207,10 @@ public final class StereoPanel {
     }
 
     private int mSongFreq;
+    /** When this station came on (for the dimmed words: not in the first seconds, while a good one settles). */
+    private long mSongFreqAt;
+    /** Dimmed words are shown once a station has had this long to give a settled text. */
+    static final long DIM_AFTER_MS = 4_000;
     /** The song the picker's text named, if any. */
     private SongArt.Song mSong;
     private int mSkipLogged;
@@ -241,6 +245,7 @@ public final class StereoPanel {
         long now = android.os.SystemClock.elapsedRealtime();
         if (freq != mSongFreq) {
             mSongFreq = freq;
+            mSongFreqAt = now;
             mSong = null;
             mHeld = null;
             mCover = null;
@@ -299,6 +304,7 @@ public final class StereoPanel {
             mHeld = null;
         }
         String artist, title, why;
+        boolean dim = false;
         if (shown != null) {
             artist = shown.artist;
             title = shown.title;
@@ -315,14 +321,27 @@ public final class StereoPanel {
                     : ad ? "blank: ad-like [" + text + "]"
                     : !shaped ? "blank: not song-shaped [" + text + "]"
                     : "unmatched text as sent";
+            // Personal build: nothing settled yet (a weak station that never sends its text whole, or a
+            // patchy song line no search matched): the words caught so far, dimmed, instead of a blank.
+            // The song replaces them as soon as one is found; a new station clears them.
+            if (artist.isEmpty() && (text.isEmpty() || (shaped && SongArt.incomplete(text)))
+                    && now - mSongFreqAt >= DIM_AFTER_MS) {
+                String sofar = SongTextPicker.soFar(com.example.openradiofm.data.source.MT8163Engine.sStitchedRt);
+                if (!sofar.isEmpty()) {
+                    artist = sofar;
+                    dim = true;
+                    why = "dimmed: words so far";
+                }
+            }
         }
+        int artistColor = dim ? (color & 0x00FFFFFF) | ((((color >>> 24) * 45) / 100) << 24) : color;
         Forensics.logChange("show", "SHOW", (freq < 2000 ? freq + " kHz" : String.format(java.util.Locale.US, "%.1f", freq / 1000.0))
                 + "  [" + artist + (title.isEmpty() ? "" : " / " + title) + "]  <- " + why
                 + "  | RT now [" + rtNow + "]" + (rt != null && rt.getVisibility() != View.VISIBLE ? " (hidden: ad-like)" : ""));
         if (tvArtist != null) {
             MainActivity.setTextIfChanged(tvArtist, artist);
             MainActivity.setVisibilityIfChanged(tvArtist, artist.isEmpty() ? View.GONE : View.VISIBLE);
-            if (tvArtist.getCurrentTextColor() != color) tvArtist.setTextColor(color);
+            if (tvArtist.getCurrentTextColor() != artistColor) tvArtist.setTextColor(artistColor);
         }
         if (tvTitle != null) {
             MainActivity.setTextIfChanged(tvTitle, title);

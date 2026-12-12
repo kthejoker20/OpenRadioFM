@@ -493,7 +493,13 @@ public class MT8163Engine implements RadioEngine {
                 // Personal build: while the internet stream plays, the song comes from the stream (it runs
                 // 30-60 s behind FM); FM's radio text would show the next song early and flip back.
                 if (mIsOnlineStreamingActive) return;
-                offerRt("radio chip", text);
+                // Personal build: holes filled from the pieces this station sent before (RtStitch).
+                String stitched = mRtStitch.feed(text, android.os.SystemClock.elapsedRealtime());
+                sStitchedRt = mRtStitch.best();
+                if (stitched != null && !stitched.equals(text)) {
+                    com.example.openradiofm.ui.main.Forensics.log("RDS-IN", "RT pieced together [" + stitched + "]");
+                }
+                offerRt("radio chip", stitched);
             }
 
             @Override
@@ -748,8 +754,14 @@ public class MT8163Engine implements RadioEngine {
      */
     public static volatile String sChipRt = "";
 
+    /** Personal build: the chip's text pieced together across wipes (RtStitch); kept through wipes, "" on a new station. */
+    public static volatile String sStitchedRt = "";
+    private final RtStitch mRtStitch = new RtStitch();
+
     private void resetRdsUI() {
         sChipRt = "";
+        sStitchedRt = "";
+        mRtStitch.reset();
         mRtHold.reset();
         com.example.openradiofm.ui.main.Forensics.log("RDS-IN", "station text cleared (tune/reset)");
         if (mCallback != null) {
@@ -785,7 +797,7 @@ public class MT8163Engine implements RadioEngine {
                 int f = freqKhz.getAsInt();
                 if (f > 0 && f != mLastPolledFreq) {
                     mLastPolledFreq = f;
-                    if (f != mRtHoldFreq) { mRtHoldFreq = f; mRtHold.reset(); }
+                    if (f != mRtHoldFreq) { mRtHoldFreq = f; mRtHold.reset(); mRtStitch.reset(); sStitchedRt = ""; }
                     if (mCallback != null) {
                         mCallback.onFrequencyChanged(f);
                     }
@@ -1562,7 +1574,7 @@ public class MT8163Engine implements RadioEngine {
             case 100:
                 try {
                     int f = Integer.parseInt(data);
-                    if (f != mRtHoldFreq) { mRtHoldFreq = f; mRtHold.reset(); }
+                    if (f != mRtHoldFreq) { mRtHoldFreq = f; mRtHold.reset(); mRtStitch.reset(); sStitchedRt = ""; }
                     mCallback.onFrequencyChanged(f);
                 }
                 catch (NumberFormatException ignored) {}

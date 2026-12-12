@@ -218,6 +218,17 @@ public final class SongTextPicker {
         }
     }
 
+    /**
+     * Personal build: the station's words caught so far, for showing dimmed while nothing has settled:
+     * holes shown as "…", "" for an ad or under 3 letters.
+     */
+    public static String soFar(String text) {
+        if (text == null) return "";
+        String t = text.replaceAll("[\\p{Cntrl}\\uFFFD]+", "   ").replaceAll(" {3,}", " \u2026 ").replaceAll("\\s+", " ").trim();
+        if (t.replaceAll("[^\\p{L}\\p{N}]", "").length() < 3 || SongArt.adLike(t)) return "";
+        return t;
+    }
+
     /** With no song matched: the text shown as sent (a song-shaped line that is not an ad), or "". */
     static String unmatchedShown(String text, String names) {
         // A patchy one (searched before a whole copy came) is not shown with its holes.

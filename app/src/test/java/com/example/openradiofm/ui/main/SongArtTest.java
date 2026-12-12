@@ -167,7 +167,17 @@ public class SongArtTest {
         String rt = "My Own Worst Enemy by LIT on      HOG";
         assertTrue(SongArt.incomplete(rt));
         assertEquals("My Own Worst Enemy by LIT", SongArt.closeGaps(rt));
-        assertEquals("", SongArt.closeGaps("Through Glass by Sto      our on The HOG!"));
+        // The title is whole and says enough: looked up, the artist checked against its pieces.
+        assertEquals("Through Glass by Sto   our", SongArt.closeGaps("Through Glass by Sto      our on The HOG!"));
+        // 97.3, 2026-12-12 08:14: Burl Ives cut to "Bu … ves".
+        assertEquals("A Holly Jolly Christmas - Bu   ves", SongArt.closeGaps("A Holly Jolly Christmas - Bu    ves"));
+        assertTrue(SongArt.holeFits("Burl Ives", SongArt.markHoles("Bu    ves").trim()));
+        assertTrue(SongArt.holeFits("Stone Sour", SongArt.markHoles("Sto   our").trim()));
+        assertTrue(SongArt.holeFits("Dancing in the Street", SongArt.markHoles("Danc   he Street").trim()));
+        assertFalse(SongArt.holeFits("Bing Crosby", SongArt.markHoles("Bu    ves").trim()));
+        assertFalse(SongArt.holeFits("Burl Ives", SongArt.markHoles("ves    Bu").trim()));
+        assertTrue(SongArt.artistFits("Burl Ives", SongArt.markHoles("Bu    ves").trim()));
+        assertTrue(SongArt.titleFits("A Holly Jolly Christmas (Single Version)", "A Holly Jolly Christmas"));
         assertEquals("", SongArt.closeGaps("istm        is Presl"));
         // The artist part whole: searched now, the holes kept so no artist photo is taken for it.
         assertEquals("Danc   he Street by Van Halen", SongArt.closeGaps("Danc        he Street by Van Halen on MKE's Classic Rock"));
