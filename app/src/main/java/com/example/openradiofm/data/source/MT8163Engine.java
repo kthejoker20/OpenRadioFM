@@ -68,9 +68,6 @@ public class MT8163Engine implements RadioEngine {
      * o la recuperación AIDL fuercen desmuteo mientras el usuario mantiene la radio silenciada (p. ej. tras inject OEM).
      */
     private volatile boolean mRadioMuteDesired = false;
-    /** #1: guards RtHold/RtStitch and sChipRt/sStitchedRt/mRtHoldFreq — touched from Binder threads,
-     * MT8163-FreqPoll and the main thread. */
-    private final Object mRtLock = new Object();
     /** #5: the user's stereo/mono choice, re-applied after a reconnect instead of forcing stereo on. */
     private volatile boolean mUserStereoDesired = true;
     /** #4: the one AIDL callback instance, kept in a field so release() can unregister it. */
@@ -317,7 +314,7 @@ public class MT8163Engine implements RadioEngine {
     private HandlerThread mPollingThread;
     private Handler mPollingHandler;
     private Runnable mPollingRunnable;
-    private int mLastPolledFreq = -1;
+    private volatile int mLastPolledFreq = -1; // written from the poll thread and switchBand (main)
     private int mPollingTicks = 0;
     
     // V18.4: AudioFocus y Streaming Guard para MT8163
@@ -505,22 +502,22 @@ public class MT8163Engine implements RadioEngine {
                 com.example.openradiofm.ui.main.Forensics.logChange("in-rt-hidden", "RDS-IN", "RT from radio chip [" + text + "]" + (streaming ? " (dropped: streaming)" : ""));
                 // Personal build: while the internet stream plays, the song comes from the stream (it runs
                 // 30-60 s behind FM); FM's radio text would show the next song early and flip back.
+                // #1: the whole RT pipeline (state + stitching + callbacks) runs on mRtHandler (main), so
+                // this chip callback (on a framework thread) just hands the work to the main thread.
                 if (streaming) {
-                    synchronized (mRtLock) { sChipRt = ""; } // #1
+                    mRtHandler.post(() -> { sChipRt = ""; });
                     return;
                 }
-                // #1: sChipRt/sStitchedRt/RtStitch touched from several threads; keep the feed atomic.
-                final String stitched;
-                synchronized (mRtLock) {
+                mRtHandler.post(() -> {
                     sChipRt = text == null ? "" : text; // personal build: as the chip has it now, holes and all
                     // Personal build: holes filled from the pieces this station sent before (RtStitch).
-                    stitched = mRtStitch.feed(text, android.os.SystemClock.elapsedRealtime());
+                    String stitched = mRtStitch.feed(text, android.os.SystemClock.elapsedRealtime());
                     sStitchedRt = mRtStitch.best();
-                }
-                if (stitched != null && !stitched.equals(text)) {
-                    com.example.openradiofm.ui.main.Forensics.log("RDS-IN", "RT pieced together [" + stitched + "]");
-                }
-                offerRt("radio chip", stitched);
+                    if (stitched != null && !stitched.equals(text)) {
+                        com.example.openradiofm.ui.main.Forensics.log("RDS-IN", "RT pieced together [" + stitched + "]");
+                    }
+                    offerRt("radio chip", stitched);
+                });
             }
 
             @Override
@@ -624,8 +621,9 @@ public class MT8163Engine implements RadioEngine {
         mRadioMuteDesired = false;
         mDeferAidlRequestPlayAudioAfterStream = false; // #4: no stale post-stream defer after release
 
-        // #1: stop any pending RT "held still" pass from firing into a torn-down callback.
-        mRtHandler.removeCallbacks(mRtDue);
+        // #1: drop every queued RT message (held-still pass + posted onRdsText/offerRt work) so
+        // nothing from the torn-down station can fire into a released callback.
+        mRtHandler.removeCallbacksAndMessages(null);
 
         // #4: cancel every polling-thread callback AND delayed lambda (setMute()/switchBand() post
         // their own), not just the three named runnables.
@@ -762,33 +760,48 @@ public class MT8163Engine implements RadioEngine {
     private final Runnable mRtDue = this::rtDue;
 
     private void offerRt(String source, String text) {
-        // #1: RtHold is touched from Binder/poll/main threads — serialize on mRtLock. The callback
-        // (passRt) runs outside the lock to avoid holding it across UI work.
-        final String pass;
-        synchronized (mRtLock) {
-            pass = mRtHold.offer(source, text, android.os.SystemClock.elapsedRealtime());
+        // #1: the whole RT pipeline runs on mRtHandler (main). If a Binder/poll thread calls in, hand
+        // it over; once on the main thread there are no other writers, so no lock is needed.
+        if (android.os.Looper.myLooper() != mRtHandler.getLooper()) {
+            mRtHandler.post(() -> offerRt(source, text));
+            return;
         }
+        String pass = mRtHold.offer(source, text, android.os.SystemClock.elapsedRealtime());
         if (pass != null) passRt(pass, source);
         mRtHandler.removeCallbacks(mRtDue);
         mRtHandler.postDelayed(mRtDue, RtHold.WHOLE_MS + 100);
     }
 
     private void rtDue() {
-        final String pass;
-        final boolean waiting;
-        synchronized (mRtLock) {
-            pass = mRtHold.due(android.os.SystemClock.elapsedRealtime());
-            waiting = mRtHold.waiting();
-        }
+        // Always on mRtHandler (main): mRtDue is only ever posted to it.
+        String pass = mRtHold.due(android.os.SystemClock.elapsedRealtime());
         if (pass != null) passRt(pass, "held still");
         // Texts with holes or scraps wait longer: look again until they are passed on or replaced.
         mRtHandler.removeCallbacks(mRtDue);
-        if (waiting) mRtHandler.postDelayed(mRtDue, 1_000);
+        if (mRtHold.waiting()) mRtHandler.postDelayed(mRtDue, 1_000);
     }
 
     private void passRt(String text, String why) {
         com.example.openradiofm.ui.main.Forensics.log("RDS-IN", "RT passed on (" + why + ") [" + text + "]");
         if (mCallback != null && !mIsOnlineStreamingActive) mCallback.onRdsText(text);
+    }
+
+    /**
+     * #1/#2: a passive frequency change seen on a background thread (poll / AIDL code 100). Clears the
+     * pending held-still callback, then posts the RT reset onto mRtHandler (main) so RtHold/RtStitch and
+     * sChipRt/sStitchedRt/mRtHoldFreq are only ever touched there.
+     */
+    private void postRtFreqReset(final int f) {
+        mRtHandler.removeCallbacks(mRtDue); // clear the pending "held still" before the reset
+        mRtHandler.post(() -> {
+            if (f != mRtHoldFreq) {
+                mRtHoldFreq = f;
+                mRtHold.reset();
+                mRtStitch.reset();
+                sStitchedRt = "";
+                sChipRt = "";
+            }
+        });
     }
 
     /**
@@ -802,13 +815,13 @@ public class MT8163Engine implements RadioEngine {
     private final RtStitch mRtStitch = new RtStitch();
 
     private void resetRdsUI() {
-        synchronized (mRtLock) { // #1
-            sChipRt = "";
-            sStitchedRt = "";
-            mRtStitch.reset();
-            mRtHold.reset();
-        }
-        mRtHandler.removeCallbacks(mRtDue); // #1: drop a pending "held still" from the old station
+        // #1: drop EVERY queued RT message (held-still pass, posted onRdsText/offerRt work) so nothing
+        // from the old station runs after a tune/band change, then clear the state. Called on main.
+        mRtHandler.removeCallbacksAndMessages(null);
+        sChipRt = "";
+        sStitchedRt = "";
+        mRtStitch.reset();
+        mRtHold.reset();
         com.example.openradiofm.ui.main.Forensics.log("RDS-IN", "station text cleared (tune/reset)");
         if (mCallback != null) {
             mCallback.onRdsName("");
@@ -843,10 +856,7 @@ public class MT8163Engine implements RadioEngine {
                 int f = freqKhz.getAsInt();
                 if (f > 0 && f != mLastPolledFreq) {
                     mLastPolledFreq = f;
-                    synchronized (mRtLock) { // #1
-                        // #2: also clear sChipRt on a passive freq change, like sStitchedRt.
-                        if (f != mRtHoldFreq) { mRtHoldFreq = f; mRtHold.reset(); mRtStitch.reset(); sStitchedRt = ""; sChipRt = ""; }
-                    }
+                    postRtFreqReset(f); // #1/#2: reset RT state on mRtHandler (this runs on the poll thread)
                     if (mCallback != null) {
                         mCallback.onFrequencyChanged(f);
                     }
@@ -1080,7 +1090,7 @@ public class MT8163Engine implements RadioEngine {
         if (freq != now) {
             // #8: adopt the new frequency now so the short poll loop does not see a change and reset RDS a 2nd time.
             mLastPolledFreq = freq;
-            synchronized (mRtLock) { mRtHoldFreq = freq; }
+            mRtHoldFreq = freq; // #1: switchBand runs on the main thread, same as the RT pipeline
             resetRdsUI();
         }
         if (mCallback != null) {
@@ -1638,10 +1648,8 @@ public class MT8163Engine implements RadioEngine {
             case 100:
                 try {
                     int f = Integer.parseInt(data);
-                    synchronized (mRtLock) { // #1
-                        // #2: also clear sChipRt on a passive freq change, like sStitchedRt.
-                        if (f != mRtHoldFreq) { mRtHoldFreq = f; mRtHold.reset(); mRtStitch.reset(); sStitchedRt = ""; sChipRt = ""; }
-                    }
+                    // #1/#2: reset RT state on mRtHandler (this runs on a Binder thread).
+                    postRtFreqReset(f);
                     mCallback.onFrequencyChanged(f);
                 }
                 catch (NumberFormatException ignored) {}
