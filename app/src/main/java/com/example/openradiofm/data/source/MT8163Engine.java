@@ -269,16 +269,25 @@ public class MT8163Engine implements RadioEngine {
             if (mBound && mService != null) return;
 
             try {
-                Intent h = new Intent(mContext, RadioMediaService.class);
-                h.setAction(RadioMediaService.ACTION_MT8163_FM_HANDOFF);
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                    mContext.startForegroundService(h);
+                // #3: if the media service is already up, hand off in-process. startForegroundService()
+                // while backgrounded behind CarLink throws ForegroundServiceStartNotAllowedException on
+                // Android 12+/targetSdk 35, so only fall back to it when the service isn't running.
+                if (RadioMediaService.deliverMt8163FmHandoff()) {
+                    mFmHandoffPending = true; // #6: restore PLAYING once we reconnect
                 } else {
-                    mContext.startService(h);
+                    Intent h = new Intent(mContext, RadioMediaService.class);
+                    h.setAction(RadioMediaService.ACTION_MT8163_FM_HANDOFF);
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                        mContext.startForegroundService(h);
+                    } else {
+                        mContext.startService(h);
+                    }
+                    mFmHandoffPending = true; // #6: restore PLAYING once we reconnect
                 }
-                mFmHandoffPending = true; // #6: restore PLAYING once we reconnect
             } catch (Exception e) {
-                Log.w(TAG, "ACTION_MT8163_FM_HANDOFF antes de bind HCN falló", e);
+                // #3: backgrounded + service not running -> FGS start blocked. FM audio still returns via
+                // the HCN rebind below; we just can't refresh the (absent) media session right now.
+                Log.w(TAG, "ACTION_MT8163_FM_HANDOFF no se pudo entregar (¿app en 2º plano y servicio parado?)", e);
             }
             ensurePollingThread();
             if (mPollingHandler != null) {
@@ -294,18 +303,21 @@ public class MT8163Engine implements RadioEngine {
     private void sendFmHandoffComplete() {
         if (mContext == null) return;
         try {
-            Intent c = new Intent(mContext, RadioMediaService.class);
-            c.setAction(RadioMediaService.ACTION_MT8163_FM_HANDOFF_COMPLETE);
+            // #3: prefer the in-process path on the running service (no FGS start while backgrounded).
             // Plain reconnect: let the service restore PAUSED instead of PLAYING if FM is muted.
-            c.putExtra(RadioMediaService.EXTRA_HANDOFF_RECONNECT, true);
-            c.putExtra(RadioMediaService.EXTRA_HANDOFF_FM_MUTED, mRadioMuteDesired);
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                mContext.startForegroundService(c);
-            } else {
-                mContext.startService(c);
+            if (!RadioMediaService.deliverMt8163FmHandoffComplete(true, mRadioMuteDesired)) {
+                Intent c = new Intent(mContext, RadioMediaService.class);
+                c.setAction(RadioMediaService.ACTION_MT8163_FM_HANDOFF_COMPLETE);
+                c.putExtra(RadioMediaService.EXTRA_HANDOFF_RECONNECT, true);
+                c.putExtra(RadioMediaService.EXTRA_HANDOFF_FM_MUTED, mRadioMuteDesired);
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                    mContext.startForegroundService(c);
+                } else {
+                    mContext.startService(c);
+                }
             }
         } catch (Exception e) {
-            Log.w(TAG, "ACTION_MT8163_FM_HANDOFF_COMPLETE tras reconexión falló", e);
+            Log.w(TAG, "ACTION_MT8163_FM_HANDOFF_COMPLETE no se pudo entregar (¿app en 2º plano y servicio parado?)", e);
         }
     }
 

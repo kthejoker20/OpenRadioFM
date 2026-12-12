@@ -7,6 +7,9 @@
     <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
     <uses-permission android:name="hcn.permission.FM_PLUG_SERVICE" />
     <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" />
+    <!-- Android 13+ (targetSdk 35): READ_EXTERNAL_STORAGE no longer grants image reads from shared
+         storage (/sdcard/RadioLogos); READ_MEDIA_IMAGES is its replacement for reading station logos. -->
+    <uses-permission android:name="android.permission.READ_MEDIA_IMAGES" />
     <uses-permission android:name="android.permission.VIBRATE" />
     <uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE" />
     <uses-permission android:name="android.permission.INTERNET" />
@@ -154,14 +157,11 @@
             </intent-filter>
         </receiver>
 
-        <!-- Debug: ADB control for K706 MCU RDS toggles (shell-only) -->
-        <receiver
-            android:name=".receiver.K706McuDebugReceiver"
-            android:exported="true">
-            <intent-filter>
-                <action android:name="com.example.openradiofm.K706_MCU_DEBUG" />
-            </intent-filter>
-        </receiver>
+        <!--
+          Debug: ADB control for K706 MCU RDS toggles (shell-only). Declared ONLY in debug builds
+          (app/src/debug/AndroidManifest.xml) so no third-party app can reach it in a release build.
+          The receiver also rejects any sender that is not the shell (uid 2000) or this app.
+        -->
 
         <!-- V16.2: Radio Hijacker Service (Accessibility) -->
         <service android:name=".services.FactoryRadioHijackerService"

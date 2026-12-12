@@ -2302,6 +2302,14 @@ public class MainActivity extends AppCompatActivity implements RadioUiHost {
     // PERMISSION HANDLING
     public boolean checkStoragePermissions() {
         if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.M) {
+            // Android 13+: READ_MEDIA_IMAGES replaces READ_EXTERNAL_STORAGE for reading logo images.
+            // Treat it as sufficient, but still accept the legacy pair (the stereo's older framework
+            // doesn't know READ_MEDIA_IMAGES) so this keeps working on the car unit.
+            if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.TIRAMISU
+                    && checkSelfPermission(android.Manifest.permission.READ_MEDIA_IMAGES)
+                            == android.content.pm.PackageManager.PERMISSION_GRANTED) {
+                return true;
+            }
             int write = checkSelfPermission(android.Manifest.permission.WRITE_EXTERNAL_STORAGE);
             int read = checkSelfPermission(android.Manifest.permission.READ_EXTERNAL_STORAGE);
             return write == android.content.pm.PackageManager.PERMISSION_GRANTED &&
@@ -2312,10 +2320,14 @@ public class MainActivity extends AppCompatActivity implements RadioUiHost {
 
     public void requestStoragePermissions() {
         if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.M) {
-            requestPermissions(new String[] {
-                    android.Manifest.permission.WRITE_EXTERNAL_STORAGE,
-                    android.Manifest.permission.READ_EXTERNAL_STORAGE
-            }, IntentRouter.REQ_STORAGE_IMPORT_EXPORT);
+            java.util.List<String> perms = new java.util.ArrayList<>();
+            perms.add(android.Manifest.permission.WRITE_EXTERNAL_STORAGE);
+            perms.add(android.Manifest.permission.READ_EXTERNAL_STORAGE);
+            // Additive: on 13+ also ask for READ_MEDIA_IMAGES (ignored harmlessly on older frameworks).
+            if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.TIRAMISU) {
+                perms.add(android.Manifest.permission.READ_MEDIA_IMAGES);
+            }
+            requestPermissions(perms.toArray(new String[0]), IntentRouter.REQ_STORAGE_IMPORT_EXPORT);
         }
     }
 

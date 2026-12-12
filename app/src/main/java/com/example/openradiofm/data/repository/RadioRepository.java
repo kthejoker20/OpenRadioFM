@@ -44,7 +44,8 @@ public class RadioRepository {
 
     public RadioRepository(Context context, boolean enableRoot) {
         this.useRoot = enableRoot;
-        this.mContext = context;
+        // #1: hold the application context, not the Activity that created us, so we don't pin it.
+        this.mContext = context.getApplicationContext();
         this.rootSource = enableRoot ? new RootRDSSource() : null;
         this.mPrefs = context.getSharedPreferences("RadioStationNames", Context.MODE_PRIVATE);
         this.mGlobalPrefs = context.getSharedPreferences("RadioPresets", Context.MODE_PRIVATE);
@@ -120,8 +121,9 @@ public class RadioRepository {
             finalName = rootName;
         }
 
-        if (!finalName.trim().isEmpty()) {
-            nameLogoCache.remove(finalName.trim().toUpperCase(Locale.ROOT));
+        String normName = normalizeStationName(finalName);
+        if (!normName.isEmpty()) {
+            nameLogoCache.remove(normName);
         }
     }
 
@@ -165,7 +167,12 @@ public class RadioRepository {
         final boolean onUi = Looper.getMainLooper().getThread() == Thread.currentThread();
         if (callback != null && onUi) {
             if (logoExecutor != null && !logoExecutor.isShutdown()) {
-                logoExecutor.execute(() -> getStationInfoImpl(freqKHz, callback, liveRdsPsOverride));
+                // #2: the work runs on logoExecutor; marshal onLogoFound back to the main thread so a
+                // UI caller touching views can't hit CalledFromWrongThreadException.
+                final LogoCallback uiCallback = callback;
+                final LogoCallback mainThreadCallback =
+                        path -> mMainHandler.post(() -> uiCallback.onLogoFound(path));
+                logoExecutor.execute(() -> getStationInfoImpl(freqKHz, mainThreadCallback, liveRdsPsOverride));
             }
             return new RadioStation(freqKHz, "");
         }
@@ -212,13 +219,13 @@ public class RadioRepository {
 
         // Revisar si el usuario quitó explícitamente el logo para esta frecuencia
         if (mPrefs.getBoolean("NO_LOGO_" + freqKHz, false)) {
-            String cacheKey = freqKHz + "_" + (piCode != null ? piCode : "") + "_" + (finalName != null ? finalName.trim().toUpperCase(Locale.ROOT) : "");
+            String cacheKey = freqKHz + "_" + (piCode != null ? piCode : "") + "_" + normalizeStationName(finalName);
             logoCache.put(cacheKey, "NO_LOGO");
             return station;
         }
 
         // Revisar Caché en Memoria (Por Frecuencia + Metadata)
-        String cacheKey = freqKHz + "_" + (piCode != null ? piCode : "") + "_" + (finalName != null ? finalName.trim().toUpperCase(Locale.ROOT) : "");
+        String cacheKey = freqKHz + "_" + (piCode != null ? piCode : "") + "_" + normalizeStationName(finalName);
         if (logoCache.containsKey(cacheKey)) {
             String cachedPath = logoCache.get(cacheKey);
             if (!"NO_LOGO".equals(cachedPath)) {
@@ -231,8 +238,8 @@ public class RadioRepository {
         }
 
         // Revisar Caché en Memoria (Por Nombre Sanitizado)
-        String sanitizedNameKey = (finalName != null && !finalName.trim().isEmpty())
-                ? finalName.trim().toUpperCase(Locale.ROOT) : null;
+        String normName = normalizeStationName(finalName);
+        String sanitizedNameKey = !normName.isEmpty() ? normName : null;
         if (sanitizedNameKey != null && nameLogoCache.containsKey(sanitizedNameKey)) {
             String cachedPath = nameLogoCache.get(sanitizedNameKey);
             station.setLogoUrl(cachedPath);
@@ -269,7 +276,16 @@ public class RadioRepository {
                 : null;
 
         String[] extensions = new String[] { ".png", ".jpg", ".jpeg", ".PNG", ".JPG", ".JPEG" };
-        File[] dirs = new File[] { getPreferredLogoDir(), getLegacyLogoDir() };
+        // #2: check preferred, legacy AND app dirs, but never scan the same directory twice
+        // (getPreferredLogoDir() is usually the legacy dir). Dedupe by canonical/absolute path.
+        java.util.LinkedHashSet<String> seenDirs = new java.util.LinkedHashSet<>();
+        java.util.List<File> dirs = new java.util.ArrayList<>();
+        for (File d : new File[] { getPreferredLogoDir(), getLegacyLogoDir(), getAppLogoDir() }) {
+            if (d == null) continue;
+            String key;
+            try { key = d.getCanonicalPath(); } catch (Exception e) { key = d.getAbsolutePath(); }
+            if (seenDirs.add(key)) dirs.add(d);
+        }
 
         for (File dir : dirs) {
             if (dir == null || !dir.exists()) continue;
@@ -297,7 +313,9 @@ public class RadioRepository {
 
     public void removeCustomStationLogo(int freqKHz) {
         mPrefs.edit().putBoolean("NO_LOGO_" + freqKHz, true).apply();
-        clearMemoryCacheForFrequency(freqKHz);
+        // #2: clearCacheForFrequency() drops both the per-frequency logoCache entries AND the
+        // name-keyed nameLogoCache entry for this station, so a removed logo doesn't linger by name.
+        clearCacheForFrequency(freqKHz);
     }
 
     public String saveCustomStationLogo(int freqKHz, String rdsName, Bitmap sourceBitmap) {
@@ -327,10 +345,10 @@ public class RadioRepository {
                     : freqKHz + ".png";
 
             File destFile = new File(getPreferredLogoDir(), fileName);
-            FileOutputStream out = new FileOutputStream(destFile);
-            scaledBitmap.compress(Bitmap.CompressFormat.PNG, 100, out);
-            out.flush();
-            out.close();
+            try (FileOutputStream out = new FileOutputStream(destFile)) {
+                scaledBitmap.compress(Bitmap.CompressFormat.PNG, 100, out);
+                out.flush();
+            }
 
             MediaScannerConnection.scanFile(
                     mContext,
@@ -341,9 +359,12 @@ public class RadioRepository {
             clearMemoryCacheForFrequency(freqKHz);
             String savedPath = destFile.getAbsolutePath();
             String piCode = mPrefs.getString("PI_" + freqKHz, "");
-            String cacheKey = freqKHz + "_" + (piCode != null ? piCode : "") + "_" + (sanitizedName != null ? sanitizedName : "");
+            // #2: key the caches with the SAME normalization as getStationInfoImpl() (spaces/dots kept),
+            // not the stripped file-name form, so a later lookup for "96.5 WKLH" hits.
+            String normName = normalizeStationName(rdsName);
+            String cacheKey = freqKHz + "_" + (piCode != null ? piCode : "") + "_" + normName;
             logoCache.put(cacheKey, savedPath);
-            if (sanitizedName != null) nameLogoCache.put(sanitizedName, savedPath);
+            if (!normName.isEmpty()) nameLogoCache.put(normName, savedPath);
 
             Log.i(TAG, "Logo guardado exitosamente (max 300x300): " + savedPath);
             return savedPath;
@@ -369,6 +390,17 @@ public class RadioRepository {
         if (logoExecutor != null) {
             logoExecutor.shutdownNow();
         }
+    }
+
+    /**
+     * #2: one normalization for logoCache/nameLogoCache keys, used by getStationInfoImpl(),
+     * clearCacheForFrequency(), removeCustomStationLogo() and saveCustomStationLogo(), so a name with
+     * spaces or dots ("96.5 WKLH") keys the same way everywhere and does not miss the cache. (The logo
+     * FILE name still uses the stricter [^a-zA-Z0-9] sanitization - file names can't hold spaces/dots.)
+     */
+    private static String normalizeStationName(String name) {
+        if (name == null) return "";
+        return name.trim().toUpperCase(Locale.ROOT);
     }
 
     private static boolean isGarbageZeroPs(String ps) {

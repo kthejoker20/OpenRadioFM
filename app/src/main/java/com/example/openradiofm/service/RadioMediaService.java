@@ -203,6 +203,27 @@ public class RadioMediaService extends MediaBrowserServiceCompat {
         RadioMediaService s = sInstance;
         if (s != null) s.mMainHandler.post(s::emitNowPlaying);
     }
+
+    /**
+     * #3: deliver the MT8163 FM handoff to an already-running service IN-PROCESS (no Intent, no
+     * startForegroundService(), which throws ForegroundServiceStartNotAllowedException on Android 12+
+     * when OpenRadioFM is backgrounded behind CarLink/Z-Link). Returns false when the service is not
+     * running, so the caller can decide whether to start it as an FGS.
+     */
+    public static boolean deliverMt8163FmHandoff() {
+        final RadioMediaService s = sInstance;
+        if (s == null) return false;
+        s.mMainHandler.post(s::handleMt8163FmHandoff);
+        return true;
+    }
+
+    /** #3: as {@link #deliverMt8163FmHandoff()}, for the "handoff complete" (reconnected) step. */
+    public static boolean deliverMt8163FmHandoffComplete(boolean reconnect, boolean fmMuted) {
+        final RadioMediaService s = sInstance;
+        if (s == null) return false;
+        s.mMainHandler.post(() -> s.handleMt8163FmHandoffComplete(reconnect && (s.mUserPaused || fmMuted)));
+        return true;
+    }
     /** Personal build: the engine sends real signal levels (most do; the MT8163's HCN service never does). */
     private volatile boolean mNpRealSignal = false;
     /** Personal build: stereo lock as last reported (null: not reported on this frequency yet). */

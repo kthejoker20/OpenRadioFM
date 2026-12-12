@@ -821,7 +821,8 @@ public class K706RadioManager extends IRadioServiceAPI.Stub {
     private static java.lang.ref.WeakReference<K706RadioManager> sWeakRadioManagerDiag;
 
     public K706RadioManager(Context context) {
-        this.mContext = context;
+        // #1: store the application context so an Activity instance isn't pinned across recreations.
+        this.mContext = context != null ? context.getApplicationContext() : null;
         mAudioManager = (AudioManager) context.getSystemService(Context.AUDIO_SERVICE);
         mAudioFocusChangeListener = new OnAudioFocusChangeListener() {
             @Override

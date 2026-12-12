@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Debug-only manifest. The K706 MCU debug receiver is merged into DEBUG builds only, so it is not
+  present in release APKs and no third-party app can reach it there. It stays exported="true" because
+  `adb shell am broadcast -n .../.receiver.K706McuDebugReceiver` cannot target a non-exported receiver
+  in another uid; the receiver itself rejects any sender that is not the shell (uid 2000) or this app.
+-->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+
+    <application>
+        <receiver
+            android:name=".receiver.K706McuDebugReceiver"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="com.example.openradiofm.K706_MCU_DEBUG" />
+            </intent-filter>
+        </receiver>
+    </application>
+
+</manifest>

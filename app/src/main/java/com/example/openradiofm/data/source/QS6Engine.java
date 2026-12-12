@@ -89,7 +89,8 @@ public class QS6Engine implements RadioEngine {
 
     @Override
     public boolean init(Context context) {
-        mContext = context;
+        // #1: store the application context so an Activity instance isn't pinned across recreations.
+        mContext = context != null ? context.getApplicationContext() : null;
         mReleased = false;
         mKernel = new Qs6KernelMcuClient(context);
         try { mKernel.connect(); } catch (Throwable ignored) {}
