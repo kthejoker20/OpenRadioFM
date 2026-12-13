@@ -200,4 +200,23 @@ public class SongArtTest {
         assertTrue(SongArt.adLike("One Call...That's All! by Injured? Gruber Law"));
         assertFalse(SongArt.adLike("I Fought The Law by The Clash"));
     }
+
+    @Test
+    public void aLineThatNamesTheSongFoundLastNeedsNoEarlySearch() {
+        SongArt.Song found = new SongArt.Song("Van Halen", "Hot for Teacher", null);
+        // The same song again: cut at the front, with the station's "on", whole.
+        assertTrue(SongArt.namesAgain(found, "Teacher by Van Halen"));
+        assertTrue(SongArt.namesAgain(found, "Hot For Teacher by Van Halen on"));
+        assertTrue(SongArt.namesAgain(found, "Hot For Teacher by Van Halen on The HOG!"));
+        // Another song, another artist, or nothing found yet: searched as before.
+        assertFalse(SongArt.namesAgain(found, "Panama by Van Halen on The HOG!"));
+        assertFalse(SongArt.namesAgain(found, "Monkey Wrench by Foo Fighters on The HOG!"));
+        assertFalse(SongArt.namesAgain(null, "Hot For Teacher by Van Halen"));
+        assertFalse(SongArt.namesAgain(new SongArt.Song("Stone Sour", "Through Glass", null), "Madison'Glass By Stone Sour"));
+    }
+
+    @Test
+    public void aSongSearchAsksForFiveResults() {
+        assertEquals(5, SongArt.SEARCH_LIMIT);
+    }
 }

@@ -325,6 +325,7 @@ public class RadioMediaService extends MediaBrowserServiceCompat {
     private int mNpLastFreq;
     /** Personal build: the chip's text on the last tick, and the last one searched early. */
     private String mNpEarlySeen = "", mNpEarlyDone = "";
+    private int mNpEarlyHeld;
 
     /** Personal build: the song goes after SONG_HOLD_MS unless another is found first. */
     private void clearSongLater() {
@@ -2062,12 +2063,15 @@ public class RadioMediaService extends MediaBrowserServiceCompat {
         }
         // Personal build: a clean song line the chip has held for a tick is searched early (SongArt.early).
         if (chip.equals(mNpEarlySeen)) {
-            if (!chip.equals(mNpEarlyDone)) {
+            // Unchanged for three ticks (1.5 s), not one: a line still arriving sat still for a tick between
+            // pieces and each piece was searched ("Jessie's Gi", then "Jessie's Girl"): 90 of 135 lookups in one day's log.
+            if (++mNpEarlyHeld >= 3 && !chip.equals(mNpEarlyDone)) {
                 mNpEarlyDone = chip;
                 com.example.openradiofm.ui.main.SongArt.early(this, chip, names);
             }
         } else {
             mNpEarlySeen = chip;
+            mNpEarlyHeld = 0;
         }
         maybeOnlineSong(f);
         String text = mNpPicker.tick(mNpPs, mNpRt, names, android.os.SystemClock.elapsedRealtime());

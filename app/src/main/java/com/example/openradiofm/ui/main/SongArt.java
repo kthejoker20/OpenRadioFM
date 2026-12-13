@@ -72,6 +72,32 @@ public final class SongArt {
      */
     private static final java.util.Map<String, java.util.List<Object[]>> PENDING = new java.util.HashMap<>();
 
+    /**
+     * How many results a song search asks for. The stereo's log of 2026-12-12/13: the song was result 1
+     * in 76 of 78 searches and result 2 in the other two, and 10 results cost 21 KB a search.
+     */
+    static final int SEARCH_LIMIT = 5;
+    /**
+     * Answers already fetched, by address: the same search is not sent twice (a station's name was
+     * searched as an artist 9 times in one drive, once for every song it was mixed into).
+     */
+    private static final Map<String, String> ANSWERS = new LinkedHashMap<String, String>(64, 0.75f, true) {
+        @Override
+        protected boolean removeEldestEntry(Map.Entry<String, String> e) {
+            return size() > 80;
+        }
+    };
+    /** The song found last: a text that names it again needs no early search. */
+    private static volatile Song sLastFound;
+
+    /**
+     * [raw] names the song found last ([fits]): the same line again, cut, grown or with the station's
+     * name on it ("Teacher by Van Halen", "Hot For Teacher by Van Halen on" after Hot for Teacher was found).
+     */
+    static boolean namesAgain(Song last, String raw) {
+        return last != null && last.artist != null && last.title != null && fits(last.artist, last.title, raw);
+    }
+
     private SongArt() {}
 
     // ------------------------------------------------------------------ parsing
@@ -416,6 +442,10 @@ public final class SongArt {
         synchronized (CACHE) {
             if (CACHE.containsKey(key) || PENDING.containsKey(key) || FAILED_AT.containsKey(key)) return;
         }
+        if (namesAgain(sLastFound, raw)) {
+            Forensics.log("SONG", "early search not needed (the song found last, again): " + t);
+            return;
+        }
         Forensics.log("SONG", "early search (text not confirmed yet): " + t);
         final android.content.Context app = ctx.getApplicationContext();
         lookup(core, names, (text, song) -> {
@@ -485,6 +515,7 @@ public final class SongArt {
                 log("SONG lookup failed (" + e.getClass().getSimpleName() + " " + e.getMessage() + "): " + t);
             }
             final Song result = found;
+            if (found != null && "artist and title".equals(found.source)) sLastFound = found;
             final java.util.List<Object[]> waitingNow;
             synchronized (CACHE) {
                 waitingNow = PENDING.remove(key);
@@ -704,7 +735,7 @@ public final class SongArt {
     }
 
     private static JSONArray query(String q) throws Exception {
-        return getJson("https://api.deezer.com/search?limit=10&q=" + enc(q)).optJSONArray("data");
+        return getJson("https://api.deezer.com/search?limit=" + SEARCH_LIMIT + "&q=" + enc(q)).optJSONArray("data");
     }
 
     private static String enc(String s) throws Exception {
@@ -713,6 +744,12 @@ public final class SongArt {
 
     private static JSONObject getJson(String url) throws Exception {
         // CoverNet's client: IPv4 first over the Bluetooth tether, pooled connections, redirects.
+        String kept;
+        synchronized (ANSWERS) { kept = ANSWERS.get(url); }
+        if (kept != null) {
+            Forensics.log("WEB", "from memory (not sent again) " + url);
+            return new JSONObject(kept);
+        }
         long t0 = android.os.SystemClock.elapsedRealtime();
         String net = Forensics.net();
         int code = -1;
@@ -722,7 +759,11 @@ public final class SongArt {
             byte[] body = CoverNet.readUpTo(r.body().byteStream(), 4 * 1024 * 1024);
             Forensics.log("WEB", "HTTP " + code + " " + body.length + " bytes in " + (android.os.SystemClock.elapsedRealtime() - t0)
                     + " ms " + url + " | net " + net);
-            return new JSONObject(new String(body, "UTF-8"));
+            String text = new String(body, "UTF-8");
+            JSONObject json = new JSONObject(text);
+            // Deezer answers a busy moment with HTTP 200 and an "error" object: not kept, so it is asked again.
+            if (!json.has("error")) synchronized (ANSWERS) { ANSWERS.put(url, text); }
+            return json;
         } catch (Exception e) {
             Forensics.log("WEB", "FAILED (HTTP " + code + ") after " + (android.os.SystemClock.elapsedRealtime() - t0) + " ms "
                     + url + " : " + Forensics.why(e) + " | net " + net);

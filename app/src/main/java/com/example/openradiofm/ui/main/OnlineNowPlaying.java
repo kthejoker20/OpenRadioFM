@@ -217,8 +217,13 @@ public final class OnlineNowPlaying {
         }
         try (okhttp3.Response r = CoverNet.open("https://us.api.iheart.com/api/v3/live-meta/stream/" + id
                 + "/currentTrackMeta", UA, 6000, 8000, true)) {
-            if (!r.isSuccessful() || r.body() == null) return null; // 410: nothing playing (talk, ads)
-            return parseIheart(new String(CoverNet.readUpTo(r.body().byteStream(), 50_000), "UTF-8"));
+            if (!r.isSuccessful() || r.body() == null) { // 410: nothing playing (talk, ads)
+                Forensics.log("WEB", "online song check HTTP " + r.code() + " iHeart station " + id);
+                return null;
+            }
+            byte[] body = CoverNet.readUpTo(r.body().byteStream(), 50_000);
+            Forensics.log("WEB", "online song check " + body.length + " bytes iHeart station " + id);
+            return parseIheart(new String(body, "UTF-8"));
         }
     }
 
@@ -316,7 +321,9 @@ public final class OnlineNowPlaying {
     // ------------------------------------------------------------------ helpers
 
     private static String text(String url, int maxBytes) throws Exception {
-        return new String(CoverNet.getBytes(url, UA, 6000, 8000, maxBytes), "UTF-8");
+        byte[] body = CoverNet.getBytes(url, UA, 6000, 8000, maxBytes);
+        Forensics.log("WEB", "online song check " + body.length + " bytes " + url);
+        return new String(body, "UTF-8");
     }
 
     private static void skipFully(InputStream in, int n) throws java.io.IOException {
