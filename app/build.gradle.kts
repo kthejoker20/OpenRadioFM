@@ -23,6 +23,16 @@ fun releaseStoreFile(): File? {
     return if (f.isFile) f else null
 }
 
+// Personal build: where "Send log" uploads the debug log (logupload.properties, never in git:
+// LOG_UPLOAD_REPO=owner/repo and LOG_UPLOAD_TOKEN=a token that may only write to that repository).
+// Without the file the button says the build has no token.
+val logUpload = Properties().apply {
+    val f = rootProject.file("logupload.properties")
+    if (f.exists()) f.inputStream().use { load(it) }
+}
+fun logUploadValue(key: String): String =
+    (logUpload.getProperty(key) ?: "").trim().replace("\\", "").replace("\"", "")
+
 // Personal build: the debug log names the exact build it came from.
 val gitCommit: String = try {
     providers.exec {
@@ -49,6 +59,8 @@ android {
 
         buildConfigField("String", "GIT_COMMIT", "\"$gitCommit\"")
         buildConfigField("String", "BUILD_TIME", "\"$buildTime\"")
+        buildConfigField("String", "LOG_UPLOAD_REPO", "\"${logUploadValue("LOG_UPLOAD_REPO")}\"")
+        buildConfigField("String", "LOG_UPLOAD_TOKEN", "\"${logUploadValue("LOG_UPLOAD_TOKEN")}\"")
     }
 
     // V4.7: Configuraciones de firma recomendadas para distribución en radios chinas.

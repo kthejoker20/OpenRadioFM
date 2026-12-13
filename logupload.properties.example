@@ -1,0 +1,4 @@
+# Copy to logupload.properties (never committed). "Send log" uploads the debug log there.
+LOG_UPLOAD_REPO=owner/private-log-repo
+# A fine-grained GitHub token limited to that repository, Contents: read and write.
+LOG_UPLOAD_TOKEN=

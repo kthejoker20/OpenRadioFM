@@ -129,6 +129,9 @@ public final class Forensics {
         copyAppWarnings(); // (re)started on every switch-on; a no-op while one is running
     }
 
+    /** The folder the log files are in, or null before the app's context is known. */
+    static File dir() { return sDir; }
+
     /** Personal build: everything written so far onto storage now (the stereo is shutting down). */
     static void flushNow() {
         try {

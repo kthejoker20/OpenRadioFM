@@ -148,10 +148,26 @@ public class ControlPanelManager {
             });
             btnPowerOff.setOnClickListener(v -> {
                 mActivity.animateButton(btnPowerOff);
-                boolean on = !Forensics.on();
-                Forensics.setOn(mActivity, on);
-                btnPowerOff.setColorFilter(on ? green : normal[0]);
-                mActivity.showToast(on ? "Debug log ON" : "Debug log OFF");
+                if (!Forensics.on()) {
+                    Forensics.setOn(mActivity, true);
+                    btnPowerOff.setColorFilter(green);
+                    mActivity.showToast("Debug log ON");
+                    return;
+                }
+                // Personal build: while the log is on, the tap asks: send it to GitHub, or switch it off.
+                new android.app.AlertDialog.Builder(mActivity)
+                        .setTitle("Debug log is ON")
+                        .setItems(new CharSequence[]{"Send log", "Turn debug log off"}, (d, which) -> {
+                            if (which == 0) {
+                                sendLog();
+                            } else {
+                                Forensics.setOn(mActivity, false);
+                                btnPowerOff.setColorFilter(normal[0]);
+                                mActivity.showToast("Debug log OFF");
+                            }
+                        })
+                        .setNegativeButton("Cancel", null)
+                        .show();
             });
             btnPowerOff.setOnLongClickListener(v -> {
                 mActivity.animateButton(btnPowerOff);
@@ -249,6 +265,28 @@ public class ControlPanelManager {
                 return true;
             });
         }
+    }
+
+    /**
+     * Personal build: sends the debug log and keeps a window up that says "Sending" until it changes
+     * to "Log sent" or to the reason it was not; a toast says the same if the window was closed first.
+     */
+    private void sendLog() {
+        final android.app.AlertDialog progress = new android.app.AlertDialog.Builder(mActivity)
+                .setTitle("Sending log…")
+                .setMessage("Keep the stereo online. This window says when it is done.")
+                .setPositiveButton("OK", null)
+                .show();
+        LogUpload.send(mActivity.getCacheDir(), (ok, message) -> {
+            if (progress.isShowing() && !mActivity.isFinishing() && !mActivity.isDestroyed()) {
+                progress.setTitle(ok ? "Log sent ✓" : "Log NOT sent");
+                progress.setMessage(message);
+            }
+            try {
+                mActivity.showToast(ok ? "Log sent" : "Log NOT sent: " + message);
+            } catch (Exception ignored) {
+            }
+        });
     }
 
     private void openGpsMapsIntent() {
