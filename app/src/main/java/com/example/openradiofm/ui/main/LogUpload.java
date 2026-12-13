@@ -101,10 +101,14 @@ final class LogUpload {
                 } else {
                     int code = put(name, gz);
                     ok = code == 201 || code == 200;
-                    message = ok ? "Log sent (" + size(gz.length()) + ")\n" + name : refusal(code);
+                    message = ok ? size(gz.length()) + " on GitHub as\n" + name : refusal(code);
                 }
             } catch (IOException e) {
-                message = "Could not reach GitHub: " + Forensics.why(e);
+                // The driver gets the plain reason; the log keeps the exact one.
+                Forensics.log("APP", "log upload failed: " + Forensics.why(e));
+                message = e instanceof java.net.UnknownHostException
+                        ? "No internet: the stereo could not find GitHub"
+                        : "The connection to GitHub failed or was too slow. Try again.";
             } catch (Exception e) {
                 message = "Sending failed: " + Forensics.why(e);
             } finally {
