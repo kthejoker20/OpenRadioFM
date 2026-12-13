@@ -13,7 +13,7 @@ import com.example.openradiofm.R;
 
 /**
  * Personal build: after IDLE_MS without a touch, the screen shows only the background art (the song's
- * cover, else the station's logo) over the screen's own background, with the song and artist; a touch brings everything back (the
+ * cover, else the station's logo) over the screen's own background, with the song and artist, the clock top left and the outside temperature top right; a touch brings everything back (the
  * driver asked). That first touch only wakes the screen, so nothing under the finger is pressed.
  * Not while a menu or the number pad is open (the screen has no focus then) or while a scan runs.
  *
@@ -34,7 +34,7 @@ final class IdleArt {
     private final Handler mHandler = new Handler(Looper.getMainLooper());
     private FrameLayout mLayer;
     private ImageView mArt;
-    private android.widget.TextView mSong, mArtist;
+    private android.widget.TextView mSong, mArtist, mTemp;
     private Drawable mCopiedFrom;
     /** The root background mLayer's copy was made from. */
     private Drawable mBgCopiedFrom;
@@ -176,9 +176,37 @@ final class IdleArt {
         FrameLayout.LayoutParams tlp = new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         tlp.gravity = android.view.Gravity.BOTTOM;
         mLayer.addView(text, tlp);
+        // The clock top left and the car's outside temperature top right (the driver asked). Both are
+        // children of this layer, so they go with it when a touch brings the menus back.
+        int edge = (int) (28 * dp), top = (int) (18 * dp);
+        android.widget.TextClock clock = new android.widget.TextClock(mActivity);
+        clock.setFormat12Hour("h:mm");
+        clock.setFormat24Hour("h:mm");
+        corner(clock);
+        FrameLayout.LayoutParams clp = new FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        clp.gravity = android.view.Gravity.TOP | android.view.Gravity.START;
+        clp.setMargins(edge, top, 0, 0);
+        mLayer.addView(clock, clp);
+        mTemp = new android.widget.TextView(mActivity);
+        corner(mTemp);
+        mTemp.setVisibility(View.GONE);
+        FrameLayout.LayoutParams plp = new FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        plp.gravity = android.view.Gravity.TOP | android.view.Gravity.END;
+        plp.setMargins(0, top, edge, 0);
+        mLayer.addView(mTemp, plp);
         content.addView(mLayer, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
         mLayer.setElevation(1000f);
         return true;
+    }
+
+    /** The look of the clock and the temperature in the top corners: the song's size, readable over any cover. */
+    private static void corner(android.widget.TextView t) {
+        t.setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, 46);
+        t.setTextColor(0xFFFFFFFF);
+        t.setShadowLayer(10f, 0f, 2f, 0xE6000000);
+        t.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
+        t.setIncludeFontPadding(false);
+        t.setMaxLines(1);
     }
 
     private android.widget.TextView label(int sp, boolean bold) {
@@ -203,6 +231,10 @@ final class IdleArt {
         MainActivity.setVisibilityIfChanged(mSong, t.isEmpty() ? View.GONE : View.VISIBLE);
         MainActivity.setTextIfChanged(mArtist, a);
         MainActivity.setVisibilityIfChanged(mArtist, a.isEmpty() ? View.GONE : View.VISIBLE);
+        // The outside temperature as the screen shows it; hidden until the car has reported one.
+        String temp = OutsideTemp.shown(OutsideTemp.last(mActivity));
+        MainActivity.setVisibilityIfChanged(mTemp, temp != null ? View.VISIBLE : View.GONE);
+        if (temp != null) MainActivity.setTextIfChanged(mTemp, temp);
     }
 
     /** The screen's background and its art, as they are drawn now (same fit, same dimming). */
