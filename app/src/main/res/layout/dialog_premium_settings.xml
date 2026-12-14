@@ -460,6 +460,20 @@
                 android:layout_height="wrap_content"
                 android:layout_marginTop="2dp"
                 android:max="10" />
+            <TextView
+                android:id="@+id/tvSummaryIdleCorner"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="8dp"
+                android:textColor="#AAAAAA"
+                android:textSize="12sp"
+                tools:text="Idle text brightness (clock, temperature, song, artist): 70%" />
+            <SeekBar
+                android:id="@+id/seekIdleCorner"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="2dp"
+                android:max="18" />
         </LinearLayout>
 
         <!-- Song from the internet when the station names none over the air (personal build) -->

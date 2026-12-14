@@ -621,6 +621,8 @@ public class DialogManager {
                 mActivity.mPrefs.edit().putBoolean(IdleArt.PREF_ENABLED, checked).apply();
                 seekIdleArt.setEnabled(checked);
                 View brightSeek = dialog.findViewById(R.id.seekIdleBright);
+                View cornerSeek = dialog.findViewById(R.id.seekIdleCorner);
+                if (cornerSeek != null) cornerSeek.setEnabled(checked);
                 if (brightSeek != null) brightSeek.setEnabled(checked);
                 int secs = seekIdleArt.getProgress() * IdleArt.STEP_SECS + IdleArt.MIN_SECS;
                 setIdleArtSummary(tvSummaryIdleArt, checked, secs);
@@ -659,6 +661,27 @@ public class DialogManager {
                 }
                 @Override public void onStartTrackingTouch(SeekBar sb) {}
                 @Override public void onStopTrackingTouch(SeekBar sb) { mActivity.idleArt().onSettingChanged(); }
+            });
+        }
+
+        // Idle text brightness (clock, temperature, song, artist): a 10..100% slider (steps of 5), enabled with the switch.
+        SeekBar seekIdleCorner = dialog.findViewById(R.id.seekIdleCorner);
+        TextView tvSummaryIdleCorner = dialog.findViewById(R.id.tvSummaryIdleCorner);
+        if (seekIdleCorner != null && tvSummaryIdleCorner != null) {
+            int pct = mActivity.mPrefs.getInt(IdleArt.PREF_CORNER_PCT, IdleArt.DEFAULT_CORNER_PCT);
+            if (pct < IdleArt.MIN_CORNER_PCT) pct = IdleArt.MIN_CORNER_PCT;
+            if (pct > IdleArt.MAX_CORNER_PCT) pct = IdleArt.MAX_CORNER_PCT;
+            seekIdleCorner.setProgress((pct - IdleArt.MIN_CORNER_PCT) / IdleArt.STEP_CORNER_PCT);
+            seekIdleCorner.setEnabled(mActivity.mPrefs.getBoolean(IdleArt.PREF_ENABLED, true));
+            tvSummaryIdleCorner.setText("Idle text brightness (clock, temperature, song, artist): " + pct + "%");
+            seekIdleCorner.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
+                @Override public void onProgressChanged(SeekBar sb, int progress, boolean fromUser) {
+                    int p = progress * IdleArt.STEP_CORNER_PCT + IdleArt.MIN_CORNER_PCT;
+                    mActivity.mPrefs.edit().putInt(IdleArt.PREF_CORNER_PCT, p).apply();
+                    tvSummaryIdleCorner.setText("Idle text brightness (clock, temperature, song, artist): " + p + "%");
+                }
+                @Override public void onStartTrackingTouch(SeekBar sb) {}
+                @Override public void onStopTrackingTouch(SeekBar sb) {}
             });
         }
 

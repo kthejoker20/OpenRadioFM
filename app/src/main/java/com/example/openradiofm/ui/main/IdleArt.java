@@ -28,13 +28,16 @@ final class IdleArt {
     /** Idle art brightness, as a percent (50..100, steps of 5). Default 90%; brighter than the dimmer menu background. */
     static final String PREF_ALPHA_PCT = "pref_idle_art_alpha_pct";
     static final int DEFAULT_ALPHA_PCT = 90, MIN_ALPHA_PCT = 50, MAX_ALPHA_PCT = 100, STEP_ALPHA_PCT = 5;
+    /** How bright the idle screen's words are: clock, temperature, song and artist (the driver sets it in Settings). */
+    static final String PREF_CORNER_PCT = "pref_idle_corner_pct";
+    static final int DEFAULT_CORNER_PCT = 70, MIN_CORNER_PCT = 10, MAX_CORNER_PCT = 100, STEP_CORNER_PCT = 5;
     private static final long FADE_MS = 500, FOLLOW_MS = 1_000;
 
     private final MainActivity mActivity;
     private final Handler mHandler = new Handler(Looper.getMainLooper());
     private FrameLayout mLayer;
     private ImageView mArt;
-    private android.widget.TextView mSong, mArtist, mTemp;
+    private android.widget.TextView mSong, mArtist, mTemp, mClock;
     private Drawable mCopiedFrom;
     /** The root background mLayer's copy was made from. */
     private Drawable mBgCopiedFrom;
@@ -183,6 +186,7 @@ final class IdleArt {
         clock.setFormat12Hour("h:mm");
         clock.setFormat24Hour("h:mm");
         corner(clock);
+        mClock = clock;
         FrameLayout.LayoutParams clp = new FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         clp.gravity = android.view.Gravity.TOP | android.view.Gravity.START;
         clp.setMargins(edge, top, 0, 0);
@@ -199,10 +203,28 @@ final class IdleArt {
         return true;
     }
 
+    /** White at [pct] percent (kept inside 10..100): the colour of the clock and the temperature. */
+    static int cornerColor(int pct) {
+        if (pct < MIN_CORNER_PCT) pct = MIN_CORNER_PCT;
+        if (pct > MAX_CORNER_PCT) pct = MAX_CORNER_PCT;
+        return ((pct * 255 + 50) / 100) << 24 | 0xFFFFFF;
+    }
+
+    /** Puts the brightness from Settings on the clock, the temperature, the song and the artist. */
+    private void applyCornerBrightness() {
+        int pct = mActivity.mPrefs == null ? DEFAULT_CORNER_PCT : mActivity.mPrefs.getInt(PREF_CORNER_PCT, DEFAULT_CORNER_PCT);
+        int color = cornerColor(pct);
+        if (mClock != null) mClock.setTextColor(color);
+        if (mTemp != null) mTemp.setTextColor(color);
+        // The song and the artist follow the same slider (the driver asked for one control for all four).
+        if (mSong != null) mSong.setTextColor(color);
+        if (mArtist != null) mArtist.setTextColor(color);
+    }
+
     /** The look of the clock and the temperature in the top corners: the song's size, readable over any cover. */
     private static void corner(android.widget.TextView t) {
         t.setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, 46);
-        t.setTextColor(0xB3FFFFFF); // 70% as bright as the song text, so it does not glare at night
+        t.setTextColor(cornerColor(DEFAULT_CORNER_PCT)); // dimmer than the song text, so it does not glare at night
         t.setShadowLayer(10f, 0f, 2f, 0xE6000000);
         t.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
         t.setIncludeFontPadding(false);
@@ -223,6 +245,7 @@ final class IdleArt {
 
     /** The song and artist the screen shows now (none between songs). */
     private void copyText() {
+        applyCornerBrightness();
         android.widget.TextView artist = mActivity.findViewById(R.id.tvPanelName);
         android.widget.TextView song = mActivity.findViewById(R.id.tvPanelFreq);
         String a = artist != null && artist.getVisibility() == View.VISIBLE ? String.valueOf(artist.getText()) : "";
