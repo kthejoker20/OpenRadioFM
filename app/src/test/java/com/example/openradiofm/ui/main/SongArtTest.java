@@ -219,4 +219,24 @@ public class SongArtTest {
     public void aSongSearchAsksForFiveResults() {
         assertEquals(5, SongArt.SEARCH_LIMIT);
     }
+
+    @Test
+    public void aTitleWithAFewWrongLettersIsNearlyTheTitle() {
+        // From the stereo's log: the chip left letters of the slogan in the title.
+        assertTrue(SongArt.titleNearly("Merry Christmas, Happy Holidays", "Merry Ch Formas, Happy Holidays"));
+        assertTrue(SongArt.titleNearly("Santa Claus Is Coming To Town", "Santa Claus Is Comin' To Town"));
+        assertTrue(SongArt.titleNearly("What Christmas Means To Me (Remastered Version)", "What Christmis Means To Me"));
+    }
+
+    @Test
+    public void anotherSongOfTheArtistIsNotNearlyTheTitle() {
+        assertFalse(SongArt.titleNearly("Sweet Child O' Mine", "Welcome To The Jungle"));
+        assertFalse(SongArt.titleNearly("White Christmas", "The Christmas Song"));
+        assertFalse(SongArt.titleNearly("Happy Holiday / The Holiday Season", "Happy Holidays"));
+        // Short titles are never guessed at.
+        assertFalse(SongArt.titleNearly("Paranoia", "Paranoid"));
+        assertFalse(SongArt.titleNearly("The Middle", "The Riddle"));
+        assertFalse(SongArt.titleNearly("White Christmas", "Blue Christmas"));
+        assertFalse(SongArt.titleNearly("Last Christmas", "This Christmas"));
+    }
 }

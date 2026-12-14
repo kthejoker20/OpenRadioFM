@@ -515,7 +515,7 @@ public final class SongArt {
                 log("SONG lookup failed (" + e.getClass().getSimpleName() + " " + e.getMessage() + "): " + t);
             }
             final Song result = found;
-            if (found != null && "artist and title".equals(found.source)) sLastFound = found;
+            if (found != null && found.source != null && found.source.startsWith("artist and ")) sLastFound = found;
             final java.util.List<Object[]> waitingNow;
             synchronized (CACHE) {
                 waitingNow = PENDING.remove(key);
@@ -719,7 +719,52 @@ public final class SongArt {
                 }
             }
         }
+        // No result named the title letter for letter. The radio chip sometimes hands over a title with
+        // letters of the line before left in it ("Merry Ch Formas, Happy Holidays" for *NSYNC's "Merry
+        // Christmas, Happy Holidays"): the same artist's result with nearly that title is the song.
+        for (int i = 0; i < data.length(); i++) {
+            JSONObject t = data.optJSONObject(i);
+            if (t == null) continue;
+            String artist = t.optJSONObject("artist") != null ? t.optJSONObject("artist").optString("name") : "";
+            String title = t.optString("title_short", t.optString("title"));
+            for (int a = 0; a < 2; a++) {
+                if (!parts[a].contains(HOLE) && artistFits(artist, parts[a]) && titleNearly(title, parts[1 - a])) {
+                    JSONObject album = t.optJSONObject("album");
+                    Song s = new Song(artist, title, album != null ? album.optString("cover_big", null) : null);
+                    s.source = "artist and nearly the title";
+                    return s;
+                }
+            }
+        }
         return null;
+    }
+
+    /**
+     * The search's [title] is nearly the text's [part]: both at least 10 letters long, and no more than
+     * one letter in six wrong, missing or extra (with or without the title's version tag). Short titles
+     * are left out: two of them are too easily a few letters apart.
+     */
+    static boolean titleNearly(String title, String part) {
+        if (part == null || part.contains(HOLE)) return false;
+        return nearly(norm(title), norm(part)) || nearly(norm(plainTitle(title)), norm(part));
+    }
+
+    private static boolean nearly(String x, String y) {
+        int longer = Math.max(x.length(), y.length()), shorter = Math.min(x.length(), y.length());
+        if (Math.min(x.replace(" ", "").length(), y.replace(" ", "").length()) < 10) return false;
+        int allowed = longer / 6;
+        if (longer - shorter > allowed) return false;
+        int[] prev = new int[y.length() + 1], cur = new int[y.length() + 1];
+        for (int j = 0; j <= y.length(); j++) prev[j] = j;
+        for (int i = 1; i <= x.length(); i++) {
+            cur[0] = i;
+            for (int j = 1; j <= y.length(); j++) {
+                int c = x.charAt(i - 1) == y.charAt(j - 1) ? 0 : 1;
+                cur[j] = Math.min(Math.min(cur[j - 1] + 1, prev[j] + 1), prev[j - 1] + c);
+            }
+            int[] sw = prev; prev = cur; cur = sw;
+        }
+        return prev[y.length()] <= allowed;
     }
 
     /** The search's [artist] is the text's [part]: the same name, or the pieces of it (holeFits). */
