@@ -202,7 +202,7 @@ final class IdleArt {
     /** The look of the clock and the temperature in the top corners: the song's size, readable over any cover. */
     private static void corner(android.widget.TextView t) {
         t.setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, 46);
-        t.setTextColor(0xFFFFFFFF);
+        t.setTextColor(0xB3FFFFFF); // 70% as bright as the song text, so it does not glare at night
         t.setShadowLayer(10f, 0f, 2f, 0xE6000000);
         t.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
         t.setIncludeFontPadding(false);
