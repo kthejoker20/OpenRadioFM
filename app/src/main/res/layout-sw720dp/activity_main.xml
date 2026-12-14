@@ -618,15 +618,13 @@
                     android:textSize="52sp"
                     android:textStyle="bold" />
 
-                <TextClock
+                <TextView
                     android:id="@+id/tvV2AmPm"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:layout_marginStart="6dp"
                     android:includeFontPadding="false"
                     android:maxLines="1"
-                    android:format12Hour="a"
-                    android:format24Hour="a"
                     android:textColor="@color/white"
                     android:textSize="24sp"
                     android:textStyle="bold" />

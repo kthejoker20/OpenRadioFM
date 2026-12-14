@@ -20,4 +20,11 @@ public class IdleArtTest {
         assertEquals(18, (IdleArt.MAX_CORNER_PCT - IdleArt.MIN_CORNER_PCT) / IdleArt.STEP_CORNER_PCT);
         assertEquals(70, IdleArt.DEFAULT_CORNER_PCT);
     }
+
+    @Test public void morningIsAmAndFromNoonItIsPm() {
+        assertEquals("AM", IdleArt.amPm(0));
+        assertEquals("AM", IdleArt.amPm(11));
+        assertEquals("PM", IdleArt.amPm(12));
+        assertEquals("PM", IdleArt.amPm(23));
+    }
 }

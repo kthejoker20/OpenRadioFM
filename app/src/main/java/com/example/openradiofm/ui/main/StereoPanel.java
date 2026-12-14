@@ -175,6 +175,7 @@ public final class StereoPanel {
         TextView clock = mActivity.findViewById(R.id.tvV2Clock);
         if (clock != null && clock.getCurrentTextColor() != color) clock.setTextColor(color);
         TextView amPm = mActivity.findViewById(R.id.tvV2AmPm);
+        if (amPm != null) MainActivity.setTextIfChanged(amPm, IdleArt.amPmNow());
         if (amPm != null && amPm.getCurrentTextColor() != color) amPm.setTextColor(color);
 
         TextView temp = mActivity.findViewById(R.id.tvV2Temp);

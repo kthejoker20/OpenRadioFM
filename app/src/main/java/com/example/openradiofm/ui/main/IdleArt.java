@@ -37,7 +37,7 @@ final class IdleArt {
     private final Handler mHandler = new Handler(Looper.getMainLooper());
     private FrameLayout mLayer;
     private ImageView mArt;
-    private android.widget.TextView mSong, mArtist, mTemp, mClock;
+    private android.widget.TextView mSong, mArtist, mTemp, mClock, mAmPm;
     private Drawable mCopiedFrom;
     /** The root background mLayer's copy was made from. */
     private Drawable mBgCopiedFrom;
@@ -187,10 +187,20 @@ final class IdleArt {
         clock.setFormat24Hour("h:mm");
         corner(clock);
         mClock = clock;
+        // AM or PM after the time, smaller, written by the app (see amPm).
+        mAmPm = new android.widget.TextView(mActivity);
+        corner(mAmPm);
+        mAmPm.setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, 22);
+        mAmPm.setPadding((int) (6 * dp), 0, 0, 0);
+        mAmPm.setText(amPmNow());
+        android.widget.LinearLayout time = new android.widget.LinearLayout(mActivity);
+        time.setOrientation(android.widget.LinearLayout.HORIZONTAL); // baseline-aligned, so AM/PM sits on the time's line
+        time.addView(clock);
+        time.addView(mAmPm);
         FrameLayout.LayoutParams clp = new FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         clp.gravity = android.view.Gravity.TOP | android.view.Gravity.START;
         clp.setMargins(edge, top, 0, 0);
-        mLayer.addView(clock, clp);
+        mLayer.addView(time, clp);
         mTemp = new android.widget.TextView(mActivity);
         corner(mTemp);
         mTemp.setVisibility(View.GONE);
@@ -201,6 +211,19 @@ final class IdleArt {
         content.addView(mLayer, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
         mLayer.setElevation(1000f);
         return true;
+    }
+
+    /**
+     * "AM" or "PM" for an hour of the day (0..23). The app writes it itself: the stereo's Android left a
+     * clock asked for the am/pm marker empty.
+     */
+    static String amPm(int hourOfDay) {
+        return hourOfDay < 12 ? "AM" : "PM";
+    }
+
+    /** AM or PM right now. */
+    static String amPmNow() {
+        return amPm(java.util.Calendar.getInstance().get(java.util.Calendar.HOUR_OF_DAY));
     }
 
     /** White at [pct] percent (kept inside 10..100): the colour of the clock and the temperature. */
@@ -215,6 +238,7 @@ final class IdleArt {
         int pct = mActivity.mPrefs == null ? DEFAULT_CORNER_PCT : mActivity.mPrefs.getInt(PREF_CORNER_PCT, DEFAULT_CORNER_PCT);
         int color = cornerColor(pct);
         if (mClock != null) mClock.setTextColor(color);
+        if (mAmPm != null) mAmPm.setTextColor(color);
         if (mTemp != null) mTemp.setTextColor(color);
         // The song and the artist follow the same slider (the driver asked for one control for all four).
         if (mSong != null) mSong.setTextColor(color);
@@ -246,6 +270,7 @@ final class IdleArt {
     /** The song and artist the screen shows now (none between songs). */
     private void copyText() {
         applyCornerBrightness();
+        if (mAmPm != null) MainActivity.setTextIfChanged(mAmPm, amPmNow());
         android.widget.TextView artist = mActivity.findViewById(R.id.tvPanelName);
         android.widget.TextView song = mActivity.findViewById(R.id.tvPanelFreq);
         String a = artist != null && artist.getVisibility() == View.VISIBLE ? String.valueOf(artist.getText()) : "";
